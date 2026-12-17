@@ -15,8 +15,8 @@ data/examples/<bundle-name>/
 └── artifacts/             # optional page images / pictures (not parsed; provenance only)
 ```
 
-Example bundle name: `income-tax-act-2025-india/` (post-Docling bundle for the Income-tax Act,
-2025) — supply your own eligible copy.
+Example bundle name: `income-tax-act-2025-india/` (post-Docling bundle for the Indian Income-tax
+Act, 2025) — supply your own eligible copy.
 
 ## Optional `metadata.json`
 

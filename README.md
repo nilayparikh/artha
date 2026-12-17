@@ -1,8 +1,8 @@
 # Virtual CA — Continuous Learning Agent for Tax & Regulatory Knowledge
 
 Virtual CA is a self-hosted, offline-document **Learning + Serving** GraphRAG backend for Indian
-Income Tax statutes: **Income-tax Act, 2025 / Income-tax Rules, 2026** and historical
-**Income-tax Act, 1961 / Income-tax Rules, 1962** and Finance Acts. It is a worked example of a
+Income Tax statutes: the **Indian Income-tax Act, 2025 / Income-tax Rules, 2026** and the historical
+**Indian Income-tax Act, 1961 / Income-tax Rules, 1962** and Finance Acts. It is a worked example of a
 **Continuous Learning Agent** — an agent built for continuously changing domains such as finance,
 compliance, tax, and law, where new rules, laws, or guidelines can be learned on the fly and
 applied immediately.
