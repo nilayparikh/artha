@@ -65,8 +65,89 @@ _EXPANSION_EDGE_PRIORITY = {
     "CONTAINS": 4,
     "CROSS_REFERENCES": 5,
 }
+_EXPANSION_EDGE_DECAY = {
+    "MAPS_FROM": 0.8,
+    "SUMMARIZES": 0.75,
+    "IMPLEMENTED_BY": 0.65,
+    "PRESCRIBES": 0.65,
+    "CONTAINS": 0.6,
+    "CROSS_REFERENCES": 0.45,
+}
 _MAX_EXPANSION_BLOCKS = 40
+_MAX_EXPANSION_PER_SOURCE = 15
 _MAX_SIBLING_BLOCKS = 30
+_TITLE_BOOST_PER_TOKEN = 0.5
+_TITLE_BOOST_CAP = 1.5
+_QUERY_STOPWORDS = frozenset(
+    {
+        "the",
+        "and",
+        "for",
+        "with",
+        "from",
+        "under",
+        "about",
+        "into",
+        "that",
+        "this",
+        "what",
+        "which",
+        "does",
+        "do",
+        "how",
+        "who",
+        "when",
+        "where",
+        "why",
+        "are",
+        "is",
+        "was",
+        "were",
+        "of",
+        "to",
+        "in",
+        "on",
+        "at",
+        "by",
+        "or",
+        "as",
+        "an",
+        "a",
+        "be",
+        "it",
+        "its",
+        "any",
+        "all",
+        "income",
+        "tax",
+        "act",
+        "section",
+        "sections",
+        "sec",
+        "rule",
+        "rules",
+        "form",
+        "forms",
+        "schedule",
+        "schedules",
+        "2025",
+        "2026",
+        "1961",
+        "1962",
+        "new",
+        "old",
+    }
+)
+_QUERY_SYNONYMS = {
+    "define": ("definition", "definitions"),
+    "defined": ("definition", "definitions"),
+    "definition": ("definitions",),
+    "definitions": ("definition",),
+    "meaning": ("definition", "definitions"),
+    "means": ("meaning", "definition"),
+    "repeal": ("repealed",),
+    "penalty": ("penalties",),
+}
 
 _NEIGHBORHOOD_INCLUDES = frozenset(
     {"provisos", "subsections", "rules", "forms", "xrefs", "notes", "mapping"}
@@ -185,6 +266,25 @@ class RetrievalEngine:
             ranks = {source: ranks[uid] for source, ranks in rank_by_source.items() if uid in ranks}
             candidates.append(FusedCandidate(uid=uid, score=score, rrf_score=score, ranks=ranks))
         metadata_by_uid = {uid: chunk.metadata for uid, chunk in chunks.items()}
+        query_tokens = _query_content_tokens(query)
+        if query_tokens:
+            title_boosted: list[FusedCandidate] = []
+            for candidate in candidates:
+                chunk = chunks.get(candidate.uid)
+                title_boost = _title_boost(chunk, query_tokens) if chunk is not None else 0.0
+                if title_boost > 0.0:
+                    adjusted = candidate.rrf_score * (1.0 + title_boost)
+                    title_boosted.append(
+                        FusedCandidate(
+                            uid=candidate.uid,
+                            score=adjusted,
+                            rrf_score=adjusted,
+                            ranks=dict(candidate.ranks),
+                        )
+                    )
+                else:
+                    title_boosted.append(candidate)
+            candidates = title_boosted
         boosted = soft_boost_candidates(candidates, metadata_by_uid, profile)
         results = [
             ScoredChunk(
@@ -533,6 +633,7 @@ class RetrievalEngine:
                     edge.target_uid,
                 ),
             )
+            per_source = 0
             for edge in ordered_edges:
                 other = edge.target_uid if edge.source_uid == source_uid else edge.source_uid
                 if other in seen:
@@ -547,13 +648,17 @@ class RetrievalEngine:
                 if block is None:
                     continue
                 blocks_by_uid[other] = block
-                added_scores[other] = scores.get(source_uid, 0.0) * 0.5
+                decay = _EXPANSION_EDGE_DECAY.get(edge.edge_type, 0.4)
+                added_scores[other] = scores.get(source_uid, 0.0) * decay
                 if other not in expanded:
                     expanded.append(other)
                 seen.add(other)
                 added += 1
+                per_source += 1
                 if added >= _MAX_EXPANSION_BLOCKS:
                     return expanded, added_scores
+                if per_source >= _MAX_EXPANSION_PER_SOURCE:
+                    break
         return expanded, added_scores
 
     # ----------------------------------------------------------- main retrieve
@@ -920,6 +1025,34 @@ def _mapping_props_for(
         str(mapping_type) if isinstance(mapping_type, str) else None,
         str(remarks) if isinstance(remarks, str) else None,
     )
+
+
+def _tokenize(text: str) -> list[str]:
+    return [token for token in re.findall(r"[a-z0-9]+", text.casefold()) if token]
+
+
+def _query_content_tokens(query: str) -> set[str]:
+    tokens: set[str] = set()
+    for token in _tokenize(query):
+        if len(token) < 3 or token in _QUERY_STOPWORDS:
+            continue
+        tokens.add(token)
+        for synonym in _QUERY_SYNONYMS.get(token, ()):
+            tokens.add(synonym)
+    return tokens
+
+
+def _title_boost(chunk: Chunk, query_tokens: set[str]) -> float:
+    """Deterministic title-overlap boost for direct lookup questions."""
+    if not query_tokens:
+        return 0.0
+    title_tokens = set(_tokenize(f"{chunk.title} {chunk.metadata.context_header.split('—')[0]}"))
+    if not title_tokens:
+        return 0.0
+    matched = len(query_tokens & title_tokens)
+    if matched == 0:
+        return 0.0
+    return min(_TITLE_BOOST_CAP, _TITLE_BOOST_PER_TOKEN * matched)
 
 
 def _mapping_payload_from_edge(edge: GraphEdge) -> tuple[str | None, str | None, str | None]:

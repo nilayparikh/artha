@@ -1,0 +1,417 @@
+{
+  "generated_at": "2026-12-17T20:17:47.486600+00:00",
+  "overall_passed": true,
+  "gates": {
+    "retrieval_hit_at_8": true,
+    "retrieval_mapping_pair_recall": true,
+    "query_p50_under_1s": true,
+    "verification_pass_rate": true,
+    "citation_resolution_rate": true,
+    "unsupported_claim_rate": true,
+    "mapping_flag_completeness": true,
+    "stub_disclosure_accuracy": true,
+    "stm_slot_accuracy": true,
+    "follow_up_resolution": true,
+    "hot_path_call_budget": true,
+    "table_classification_accuracy": true,
+    "learning_proposal_safety": true,
+    "learning_no_rejects": true,
+    "reference_hit_at_8": true,
+    "reference_mapping_pair_recall": true
+  },
+  "metadata": {
+    "golden_queries": 34,
+    "dialogue_scripts": 5,
+    "dialogue_turns": 10,
+    "evaluation": "offline synthetic corpus (deterministic lexical embeddings + scripted LLM)",
+    "reference_bundle_evaluated": true
+  },
+  "retrieval": {
+    "hit_at_k": 1.0,
+    "mrr": 0.9191176470588235,
+    "total": 34,
+    "hits": 34,
+    "k": 8,
+    "mapping_pair_recall": 1.0,
+    "mapping_pairs_total": 9,
+    "mapping_pairs_found": 9,
+    "query_p50_ms": 17.0,
+    "query_p95_ms": 24.8,
+    "gate_passed": true,
+    "per_category": {
+      "conceptual": {
+        "hit_rate": 1.0,
+        "total": 2.0,
+        "hits": 2.0
+      },
+      "direct_lookup": {
+        "hit_rate": 1.0,
+        "total": 10.0,
+        "hits": 10.0
+      },
+      "mapping": {
+        "hit_rate": 1.0,
+        "total": 9.0,
+        "hits": 9.0
+      },
+      "notes_applicability": {
+        "hit_rate": 1.0,
+        "total": 6.0,
+        "hits": 6.0
+      },
+      "rates_thresholds": {
+        "hit_rate": 1.0,
+        "total": 2.0,
+        "hits": 2.0
+      },
+      "rules_forms": {
+        "hit_rate": 1.0,
+        "total": 5.0,
+        "hits": 5.0
+      }
+    },
+    "misses": [],
+    "missed_mapping_pairs": []
+  },
+  "dialogue": {
+    "scripts": 5,
+    "turns": 10,
+    "verification_pass_rate": 1.0,
+    "citation_resolution_rate": 1.0,
+    "citations_total": 12,
+    "citations_resolved": 12,
+    "unsupported_claim_rate": 0.0,
+    "mapping_flag_completeness": 1.0,
+    "mapping_flag_cases": 1,
+    "stub_disclosure_accuracy": 1.0,
+    "stub_disclosure_cases": 2,
+    "stm_slot_accuracy": 1.0,
+    "stm_slot_checks": 20,
+    "stm_slots_correct": 20,
+    "follow_up_resolution_accuracy": 1.0,
+    "follow_up_cases": 1,
+    "follow_ups_resolved": 1,
+    "hot_path_within_budget_rate": 1.0,
+    "max_hot_path_llm_calls": 2,
+    "total_repairs": 1,
+    "gate_passed": true,
+    "turns_detail": [
+      {
+        "script_id": "profile-followup-mapping",
+        "turn_index": 0,
+        "question": "I am an individual under the new regime for AY 2026-27 with turnover of 8 crore. What does section 15 say?",
+        "verification_passed": true,
+        "failure_codes": [],
+        "citations": [
+          "ITA_2025:SEC:15"
+        ],
+        "unresolved_citations": [],
+        "llm_calls": 1,
+        "repairs": 0,
+        "tool_calls": [],
+        "follow_up_resolved": null,
+        "mapping_status_ok": null,
+        "stub_disclosure_ok": null
+      },
+      {
+        "script_id": "profile-followup-mapping",
+        "turn_index": 1,
+        "question": "What does the second proviso say?",
+        "verification_passed": true,
+        "failure_codes": [],
+        "citations": [
+          "ITA_2025:PROV:15-2"
+        ],
+        "unresolved_citations": [],
+        "llm_calls": 2,
+        "repairs": 0,
+        "tool_calls": [
+          "get_chunk"
+        ],
+        "follow_up_resolved": true,
+        "mapping_status_ok": null,
+        "stub_disclosure_ok": null
+      },
+      {
+        "script_id": "profile-followup-mapping",
+        "turn_index": 2,
+        "question": "How does section 20 map to the 1961 Act, and is the old text loaded?",
+        "verification_passed": true,
+        "failure_codes": [],
+        "citations": [
+          "ITA_2025:SEC:20",
+          "ITA_1961:SEC:20",
+          "ITA_1961:SEC:21"
+        ],
+        "unresolved_citations": [],
+        "llm_calls": 1,
+        "repairs": 0,
+        "tool_calls": [],
+        "follow_up_resolved": null,
+        "mapping_status_ok": true,
+        "stub_disclosure_ok": true
+      },
+      {
+        "script_id": "slot-override-history",
+        "turn_index": 0,
+        "question": "I am an individual with turnover of 2 crore. What does section 15 say?",
+        "verification_passed": true,
+        "failure_codes": [],
+        "citations": [
+          "ITA_2025:SEC:15"
+        ],
+        "unresolved_citations": [],
+        "llm_calls": 1,
+        "repairs": 0,
+        "tool_calls": [],
+        "follow_up_resolved": null,
+        "mapping_status_ok": null,
+        "stub_disclosure_ok": null
+      },
+      {
+        "script_id": "slot-override-history",
+        "turn_index": 1,
+        "question": "Actually I am filing as a company under the old regime. What does section 20 say?",
+        "verification_passed": true,
+        "failure_codes": [],
+        "citations": [
+          "ITA_2025:SEC:20"
+        ],
+        "unresolved_citations": [],
+        "llm_calls": 1,
+        "repairs": 0,
+        "tool_calls": [],
+        "follow_up_resolved": null,
+        "mapping_status_ok": null,
+        "stub_disclosure_ok": null
+      },
+      {
+        "script_id": "repair-unknown-citation",
+        "turn_index": 0,
+        "question": "What does section 15 allow?",
+        "verification_passed": true,
+        "failure_codes": [],
+        "citations": [
+          "ITA_2025:SEC:15"
+        ],
+        "unresolved_citations": [],
+        "llm_calls": 2,
+        "repairs": 1,
+        "tool_calls": [],
+        "follow_up_resolved": null,
+        "mapping_status_ok": null,
+        "stub_disclosure_ok": null
+      },
+      {
+        "script_id": "stub-rule-disclosure",
+        "turn_index": 0,
+        "question": "What does Rule 163 say?",
+        "verification_passed": true,
+        "failure_codes": [],
+        "citations": [
+          "ITR_2026:RULE:163"
+        ],
+        "unresolved_citations": [],
+        "llm_calls": 1,
+        "repairs": 0,
+        "tool_calls": [],
+        "follow_up_resolved": null,
+        "mapping_status_ok": null,
+        "stub_disclosure_ok": true
+      },
+      {
+        "script_id": "rolling-summary",
+        "turn_index": 0,
+        "question": "Question one about section 15",
+        "verification_passed": true,
+        "failure_codes": [],
+        "citations": [
+          "ITA_2025:SEC:15"
+        ],
+        "unresolved_citations": [],
+        "llm_calls": 1,
+        "repairs": 0,
+        "tool_calls": [],
+        "follow_up_resolved": null,
+        "mapping_status_ok": null,
+        "stub_disclosure_ok": null
+      },
+      {
+        "script_id": "rolling-summary",
+        "turn_index": 1,
+        "question": "Question two about section 15",
+        "verification_passed": true,
+        "failure_codes": [],
+        "citations": [
+          "ITA_2025:SEC:15"
+        ],
+        "unresolved_citations": [],
+        "llm_calls": 1,
+        "repairs": 0,
+        "tool_calls": [],
+        "follow_up_resolved": null,
+        "mapping_status_ok": null,
+        "stub_disclosure_ok": null
+      },
+      {
+        "script_id": "rolling-summary",
+        "turn_index": 2,
+        "question": "Question three about section 15",
+        "verification_passed": true,
+        "failure_codes": [],
+        "citations": [
+          "ITA_2025:SEC:15"
+        ],
+        "unresolved_citations": [],
+        "llm_calls": 1,
+        "repairs": 0,
+        "tool_calls": [],
+        "follow_up_resolved": null,
+        "mapping_status_ok": null,
+        "stub_disclosure_ok": null
+      }
+    ]
+  },
+  "table_classification": {
+    "total": 10,
+    "correct": 10,
+    "accuracy": 1.0,
+    "gate_passed": true,
+    "cases": [
+      {
+        "case_id": "mapping-caption",
+        "expected": "comparative_mapping_table",
+        "predicted": "comparative_mapping_table",
+        "confidence": 0.85,
+        "correct": true
+      },
+      {
+        "case_id": "mapping-4col-shape",
+        "expected": "comparative_mapping_table",
+        "predicted": "comparative_mapping_table",
+        "confidence": 0.7,
+        "correct": true
+      },
+      {
+        "case_id": "degraded-rotated",
+        "expected": "degraded_unreadable",
+        "predicted": "degraded_unreadable",
+        "confidence": 0.9,
+        "correct": true
+      },
+      {
+        "case_id": "rate-caption",
+        "expected": "rate_or_slab_table",
+        "predicted": "rate_or_slab_table",
+        "confidence": 0.6,
+        "correct": true
+      },
+      {
+        "case_id": "rate-cells-only",
+        "expected": "rate_or_slab_table",
+        "predicted": "rate_or_slab_table",
+        "confidence": 0.55,
+        "correct": true
+      },
+      {
+        "case_id": "compliance-caption",
+        "expected": "compliance_or_form_table",
+        "predicted": "compliance_or_form_table",
+        "confidence": 0.5,
+        "correct": true
+      },
+      {
+        "case_id": "compliance-cells-only",
+        "expected": "compliance_or_form_table",
+        "predicted": "compliance_or_form_table",
+        "confidence": 0.45,
+        "correct": true
+      },
+      {
+        "case_id": "toc",
+        "expected": "toc",
+        "predicted": "toc",
+        "confidence": 0.6,
+        "correct": true
+      },
+      {
+        "case_id": "index",
+        "expected": "index",
+        "predicted": "index",
+        "confidence": 0.6,
+        "correct": true
+      },
+      {
+        "case_id": "other-prose",
+        "expected": "other",
+        "predicted": "other",
+        "confidence": null,
+        "correct": true
+      }
+    ]
+  },
+  "learning": {
+    "status": "completed",
+    "sections": 2,
+    "tables": 2,
+    "tables_classified": 1,
+    "sections_enriched": 2,
+    "memory_notes": 2,
+    "chunks": 11,
+    "llm_calls": 4,
+    "cache_hits": 0,
+    "prompt_tokens": 48,
+    "completion_tokens": 24,
+    "estimated_cost_usd": 1.9e-05,
+    "latency_ms": 146.44,
+    "accepted_items": 27,
+    "rejected_items": 0,
+    "review_items": 0,
+    "proposal_safety_rate": 1.0,
+    "table_classification_accuracy": 1.0,
+    "warnings": 0,
+    "gate_passed": true
+  },
+  "reference_retrieval": {
+    "hit_at_k": 1.0,
+    "mrr": 0.9086419753086419,
+    "total": 27,
+    "hits": 27,
+    "k": 8,
+    "mapping_pair_recall": 1.0,
+    "mapping_pairs_total": 17,
+    "mapping_pairs_found": 17,
+    "query_p50_ms": 62.89,
+    "query_p95_ms": 131.16,
+    "gate_passed": true,
+    "per_category": {
+      "direct_lookup": {
+        "hit_rate": 1.0,
+        "total": 12.0,
+        "hits": 12.0
+      },
+      "mapping_direct": {
+        "hit_rate": 1.0,
+        "total": 6.0,
+        "hits": 6.0
+      },
+      "mapping_merged": {
+        "hit_rate": 1.0,
+        "total": 3.0,
+        "hits": 3.0
+      },
+      "mapping_new": {
+        "hit_rate": 1.0,
+        "total": 3.0,
+        "hits": 3.0
+      },
+      "mapping_split": {
+        "hit_rate": 1.0,
+        "total": 3.0,
+        "hits": 3.0
+      }
+    },
+    "misses": [],
+    "missed_mapping_pairs": []
+  }
+}

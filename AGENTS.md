@@ -187,9 +187,51 @@ only network dependency.
   (tool `get_section_neighborhood` + answer, 0 repairs) and extracted profile slots; turn 2
   ("second proviso") passed with 1 LLM call, no tools, via STM working memory; session persisted
   4 turns with profile Individual and `last_provisos` populated.
-- **Next up: Phase 6 (Evaluation, Hardening & Live Integration)** — expand golden eval metrics
-  (answer citation resolution/unsupported claims/mapping flags/stub disclosure/STM accuracy),
-  tuning, `structure_repair_v1` only if eval requires, `scripts/integration_check.py`, docs.
+- **Phase 6 — Evaluation, Hardening & Live Integration: complete.**
+  - **Expanded golden eval (`tests/eval/`)**: 34 curated retrieval queries across direct
+    lookups, direct/split/merged/new/omitted mappings (9 expected mapping pairs), rules/forms,
+    notes/applicability, conceptual, and rates/thresholds; 5 scripted multi-turn dialogues
+    (10 turns: profile + second-proviso follow-up + split mapping/stub disclosure, slot
+    override history, repair-once unknown citation, stub rule disclosure, rolling summary);
+    10 labeled table-classification cases; scripted Learning Agent job for cost/safety/
+    latency; optional reference-bundle retrieval eval (27 queries, 17 mapping pairs)
+    (`tests/eval/runner.py`, `golden.py`, `dialogue.py`, `learning.py`, `reference.py`).
+  - **Metrics report** (`tests/eval/eval_report.json`): synthetic retrieval **Hit@8 1.000
+    (34/34), MRR 0.919, mapping-pair recall 1.000 (9/9)**, query p50 ~17 ms; dialogue
+    verification pass 1.000, citation resolution 1.000 (12/12), unsupported claim rate 0.000,
+    mapping-flag completeness 1.000, stub disclosure accuracy 1.000, STM slot accuracy 1.000
+    (20/20), follow-up resolution 1.000 (1/1), hot-path within budget 1.000 (max 2 calls,
+    1 repair); table classification accuracy 1.000 (10/10); Learning Agent scripted run
+    completed (4 LLM calls, 48/24 tokens, ~$0.000019, ~146 ms, 27 accepted / 0 rejected /
+    0 review, proposal safety 1.000). Reference bundle retrieval (ITA_2025, deterministic
+    learn): **Hit@8 1.000 (27/27), MRR 0.909, mapping-pair recall 1.000 (17/17)**, query
+    p50 ~63 ms. All 16 gates pass.
+  - **Failure-driven tuning/hardening**: context assembly now selects blocks by relevance
+    first (per-block content capped at 6,000 chars) then emits authority-ordered context, so
+    long current-Act blocks no longer crowd out relevant prior-Act stubs/rules/forms/notes
+    under `CONTEXT_MAX_CHARS`; 1-hop expansion uses edge-type decay (MAPS_FROM 0.8, SUMMARIZE
+    0.75, rules/forms 0.65, CONTAINS 0.6, CROSS_REFERENCES 0.45) and a 15-neighbor per-source
+    cap; deterministic title-overlap boost (with define/definition/repeal synonyms) for
+    direct lookups; SQLite FTS5 BM25 column weights `title=5`, `context_header=2`,
+    `markdown_content=1`; heuristic table classifier recognizes index vs toc, rate/slab
+    cells, and compliance/form cells without captions. `structure_repair_v1` remains
+    deferred/not needed (deterministic repairs + eval pass all gates; 536/536 reference
+    mapping rows, 43 degraded excluded).
+  - **Live integration script** (`scripts/integration_check.py`): `/models` check, chat +
+    JSON-mode + forced tool-call smoke, 2,560-dim document/query embedding check, mini
+    auto-learn on the hierarchy fixture with live embeddings/LLM → query + grounded ask
+    (verification + citation resolution + session persistence) → stats; optional
+    `--real-bundle [PATH] [--real-bundle-mode off|auto]` learn report + stats; non-zero exit
+    on failure; all error output redacted (keys never printed). Unit tests with
+    MockTransport cover pass/fail/redaction/optional path. Live run passed: models endpoint
+    listed qwen3.8-flash-next (16 models), JSON + echo_value tool call ok, embeddings 2560,
+    mini learn completed (12 chunks, 2 LLM calls), query 9 blocks, live answer verified with
+    8 citations in 3 hot-path calls / 0 repairs, session persisted; optional real bundle
+    skipped by default.
+  - **Verification:** **372 passed, 2 live-skipped**, ruff/format/mypy-strict clean, coverage
+    **90%**.
+- **All delivery phases (0–6) are complete.** Storage remains all-local embedded; no
+  Postgres/AGE/pgvector phase or external serving process.
 - `.env` exists locally (git-ignored) and holds the gateway key (`EMBEDDING_API_KEY`).
 - Barsana probes (live): `POST /gomodel/v1/chat/completions` with `qwen3.8-flash-next` works (200;
   returns `content` + `reasoning_content`; JSON mode works); `/gomodel/v1/models` lists it with
@@ -222,6 +264,9 @@ only network dependency.
 | Format | `.\.venv\Scripts\python.exe -m ruff format .` |
 | Format check | `.\.venv\Scripts\python.exe -m ruff format --check .` |
 | Type check | `.\.venv\Scripts\python.exe -m mypy` |
+| Golden eval (offline + reference) | `.\.venv\Scripts\python.exe -m tests.eval.runner --reference --report tests/eval/eval_report.json` |
+| Golden eval (offline fast) | `.\.venv\Scripts\python.exe -m tests.eval.runner` |
+| Live integration check | `.\.venv\Scripts\python.exe scripts\integration_check.py` (optional `--real-bundle`) |
 | Pre-commit (optional) | `.\.venv\Scripts\pre-commit.exe install` then `run --all-files` |
 | CLI version | `.\.venv\Scripts\virtual-ca.exe --version` |
 
@@ -241,7 +286,8 @@ virtual-ca/
 ├── .python-version
 ├── .github/workflows/ci.yml
 ├── data/examples/           # offline post-Docling bundles (content git-ignored)
-├── scripts/                 # integration_check.py (Phase 6), reference-bundle probes
+├── scripts/                 # integration_check.py (live gateway + optional real bundle),
+│                            # learn_reference_bundle.py, probe_reference_bundle.py
 ├── src/virtual_ca/
 │   ├── __init__.py          # `__version__`
 │   ├── py.typed
@@ -273,14 +319,14 @@ virtual-ca/
     │                        # formats/furniture/tables/normalize/mapping-tables/segmentation),
     │                        # learning (extractors/validator/proposal gates/agent/enrichment/
     │                        # helpers), serving (analyzer/rrf/context/retrieval/tools/stm/
-    │                        # verifier/agent/cli/app), cli (learn/review)
+    │                        # verifier/agent/cli/app), cli (learn/review), integration script
     ├── integration/         # env-gated live smoke (VIRTUAL_CA_LIVE=1) + skipped-if-absent
     │                        # reference-bundle regression (Phase 2 loads + Phase 3 learn +
-    │                        # Phase 4 auto dry-run limited)
+    │                        # Phase 4 auto dry-run limited + Phase 6 reference golden eval)
     ├── fixtures/            # tracked synthetic Docling/wrapped/Markdown fixtures + metadata.json
     │                        # + mapping-glitch and hierarchy fixtures (Phase 3)
-    └── eval/                # initial golden retrieval eval (31 cases, Hit@8 gate) (Phase 5);
-                             # expanded answer/multi-turn metrics (Phase 6)
+    └── eval/                # golden retrieval eval (34 synthetic + 27 reference queries),
+                             # multi-turn scripts, learning/table eval, runner, eval_report.json
 ```
 
 ## Configuration rules
@@ -834,6 +880,37 @@ by Finance Act, 2026; Act 30 of 2025; in force 1-Apr-2026). Git-ignored; 253.9 M
     **Hit@8 1.00, MRR 0.88** (gate ≥ 0.90). Live barsana check: 25 real embeddings, turn 1
     verified with 2 hot-path calls (tool + answer, 0 repairs), turn 2 second-proviso answered
     with 1 call via STM working memory, profile/turns/last_provisos persisted.
+- **2026-12-17 — Phase 6: Evaluation, Hardening & Live Integration complete**
+  - Expanded `tests/eval/`: 34 retrieval cases with `expected_pairs` mapping-pair recall,
+    latency percentiles; 5 scripted multi-turn dialogues (10 turns) covering profile slots,
+    second-proviso follow-up via working memory + tool `get_chunk`, split mapping/stub
+    disclosure, slot override history, repair-once unknown citation, stub rule disclosure,
+    rolling summary; 10 labeled table-classification cases; scripted Learning Agent job; 27
+    reference-bundle queries (direct/split/merged/new mappings + direct lookups); metrics
+    runner (`python -m tests.eval.runner [--reference] [--json] [--report PATH]`) and
+    committed report `tests/eval/eval_report.json`.
+  - Metrics achieved: synthetic retrieval **Hit@8 1.000 (34/34), MRR 0.919, mapping-pair
+    recall 1.000 (9/9)**, query p50 ~17 ms; dialogues all 1.000 (verification, citation
+    resolution 12/12, unsupported claims 0.000, mapping flags, stub disclosure, STM slots
+    20/20, follow-up 1/1, hot path max 2 calls, 1 repair); table classification 10/10; learning
+    4 scripted calls, 48/24 tokens, ~$0.000019, ~146 ms, 27 accepted/0 rejected/0 review,
+    safety 1.000; reference bundle **Hit@8 1.000 (27/27), MRR 0.909, mapping-pair recall
+    1.000 (17/17)**, p50 ~63 ms; all gates pass.
+  - Tuning driven by reference eval failures: context selection by relevance before authority
+    ordering with 6,000-char per-block cap (prevents long current-Act blocks starving prior-Act
+    mapping stubs/rules/forms/notes); expansion edge decay + 15-per-source cap; title-overlap
+    boost with define/repeal synonyms; FTS5 BM25 column weights (title 5, context_header 2,
+    content 1); heuristic table classifier handles index vs toc, rate/slab cells and
+    compliance/form cells. `structure_repair_v1` stays deferred (not needed; gates pass).
+  - `scripts/integration_check.py`: models + chat/JSON/tool smoke + 2560-dim embeddings +
+    mini auto learn → query/ask (verification/citation resolution/session) → stats; optional
+    `--real-bundle`; redacted errors; non-zero exit on failure. Live run passed all required
+    steps (16 models listed, echo_value tool call ok, 2560 dims, mini learn 12 chunks / 2 LLM
+    calls, query 9 blocks, live answer verified with 8 citations in 3 hot-path calls / 0
+    repairs); optional real bundle skipped by default. Unit tests with MockTransport cover
+    pass/fail paths and redaction.
+  - Verification: **372 passed, 2 live-skipped**, ruff/format/mypy strict clean, coverage 90%.
+    Docs updated (`AGENTS.md`, `README.md`, `ARCHITECTURE.md`, `PROPOSAL.md`).
 
 ## Phase checklist
 
@@ -845,4 +922,4 @@ by Finance Act, 2026; Act 30 of 2025; in force 1-Apr-2026). Git-ignored; 253.9 M
 - [x] **Phase 3** — Deterministic Learning core: table state machine, UID normalization, hierarchy segmentation (provisos/explanations), extractors (`MAPS_FROM`, xrefs, rules/forms, amendments, stubs), ledger, `learn --llm off`
 - [x] **Phase 4** — Lean Learning Agent (3 prompts) + validation gate + contextual embeddings + LTM commit + `learn` CLI (auto/off/full, dry-run, budget)
 - [x] **Phase 5 — MVP** — Lean Serving + STM: deterministic prep, RRF + soft boost + 1-hop expansion + small-to-big hydration, tools, Serving Agent, deterministic verifier + conditional repair, `session_updater_v1`, CLI `query`/`ask`/`chat`/`stats`; golden eval Hit@8 ≥ 0.90 gate
-- [ ] **Phase 6** — Evaluation, hardening & live integration (golden eval metrics, tuning, `structure_repair_v1` only if needed, `scripts/integration_check.py`)
+- [x] **Phase 6** — Evaluation, hardening & live integration (expanded golden eval + reference bundle eval, tuning, `structure_repair_v1` deferred/not needed, `scripts/integration_check.py`)

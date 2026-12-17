@@ -167,7 +167,7 @@ class SQLiteFTSStore:
                 params.append(value)
         params.append(top_k)
         sql = (
-            "SELECT c.uid AS uid, bm25(chunks_fts) AS rank "
+            "SELECT c.uid AS uid, bm25(chunks_fts, 0.0, 5.0, 2.0, 1.0) AS rank "
             "FROM chunks_fts JOIN chunks AS c ON c.uid = chunks_fts.uid "
             f"WHERE {' AND '.join(clauses)} "
             "ORDER BY rank ASC, c.uid ASC LIMIT ?"

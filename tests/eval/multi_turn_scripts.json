@@ -1,0 +1,207 @@
+{
+  "version": 1,
+  "description": "Scripted multi-turn golden dialogues for STM, follow-ups, mapping flags, stub disclosure, repair, and rolling summary (offline).",
+  "scripts": [
+    {
+      "id": "profile-followup-mapping",
+      "description": "Profile extraction + second-proviso follow-up via working memory + mapping split + stub disclosure.",
+      "session_id": "eval-profile-followup",
+      "turns": [
+        {
+          "user": "I am an individual under the new regime for AY 2026-27 with turnover of 8 crore. What does section 15 say?",
+          "serving_response": "Section 15 allows a deduction in respect of payments made under the new regime [ITA_2025:SEC:15].",
+          "updater_response": {
+            "assessee_type": {
+              "value": "Individual",
+              "evidence_quote": "I am an individual",
+              "confidence": 0.95
+            },
+            "tax_regime": {
+              "value": "New",
+              "evidence_quote": "new regime",
+              "confidence": 0.9
+            },
+            "assessment_year": {
+              "value": "AY 2026-27",
+              "evidence_quote": "AY 2026-27",
+              "confidence": 0.9
+            },
+            "extras": {
+              "turnover": {
+                "value": "8 crore",
+                "evidence_quote": "turnover of 8 crore",
+                "confidence": 0.85
+              }
+            }
+          },
+          "expected_citations": ["ITA_2025:SEC:15"],
+          "expected_profile": {
+            "assessee_type": "Individual",
+            "tax_regime": "New",
+            "assessment_year": "AY 2026-27"
+          },
+          "expected_extras": {"turnover": "8 crore"},
+          "max_hot_path_llm_calls": 2
+        },
+        {
+          "user": "What does the second proviso say?",
+          "tool_call": {
+            "name": "get_chunk",
+            "arguments": {"uid": "ITA_2025:PROV:15-2"}
+          },
+          "serving_response": "The second proviso limits the deduction to the specified limit [ITA_2025:PROV:15-2].",
+          "updater_response": {},
+          "expected_citations": ["ITA_2025:PROV:15-2"],
+          "follow_up": true,
+          "max_hot_path_llm_calls": 2
+        },
+        {
+          "user": "How does section 20 map to the 1961 Act, and is the old text loaded?",
+          "serving_response": "Section 20 is a split mapping to old sections 20 and 21 of the 1961 Act, but the full 1961 statutory text is not yet loaded in KB [ITA_2025:SEC:20] [ITA_1961:SEC:20] [ITA_1961:SEC:21].",
+          "updater_response": {},
+          "expected_citations": [
+            "ITA_2025:SEC:20",
+            "ITA_1961:SEC:20",
+            "ITA_1961:SEC:21"
+          ],
+          "expected_mapping_status": "split",
+          "expected_stub_disclosure": true,
+          "max_hot_path_llm_calls": 2
+        }
+      ],
+      "expected_final_profile": {
+        "assessee_type": "Individual",
+        "tax_regime": "New",
+        "assessment_year": "AY 2026-27"
+      },
+      "expected_final_extras": {"turnover": "8 crore"},
+      "expected_active_section": "ITA_2025:SEC:20"
+    },
+    {
+      "id": "slot-override-history",
+      "description": "Newer explicit profile facts override older ones with audit history.",
+      "session_id": "eval-slot-override",
+      "turns": [
+        {
+          "user": "I am an individual with turnover of 2 crore. What does section 15 say?",
+          "serving_response": "Section 15 allows a deduction under the new regime [ITA_2025:SEC:15].",
+          "updater_response": {
+            "assessee_type": {
+              "value": "Individual",
+              "evidence_quote": "I am an individual",
+              "confidence": 0.9
+            },
+            "extras": {
+              "turnover": {
+                "value": "2 crore",
+                "evidence_quote": "turnover of 2 crore",
+                "confidence": 0.8
+              }
+            }
+          },
+          "expected_citations": ["ITA_2025:SEC:15"],
+          "expected_profile": {"assessee_type": "Individual"},
+          "expected_extras": {"turnover": "2 crore"},
+          "max_hot_path_llm_calls": 2
+        },
+        {
+          "user": "Actually I am filing as a company under the old regime. What does section 20 say?",
+          "serving_response": "Section 20 is a split mapping and allows a special deduction for a company [ITA_2025:SEC:20].",
+          "updater_response": {
+            "assessee_type": {
+              "value": "Company",
+              "evidence_quote": "I am filing as a company",
+              "confidence": 0.95
+            },
+            "tax_regime": {
+              "value": "Old",
+              "evidence_quote": "old regime",
+              "confidence": 0.9
+            }
+          },
+          "expected_citations": ["ITA_2025:SEC:20"],
+          "expected_profile": {
+            "assessee_type": "Company",
+            "tax_regime": "Old"
+          },
+          "max_hot_path_llm_calls": 2
+        }
+      ],
+      "expected_final_profile": {
+        "assessee_type": "Company",
+        "tax_regime": "Old"
+      },
+      "expected_final_extras": {"turnover": "2 crore"},
+      "expected_override_history": {
+        "assessee_type": ["Individual"]
+      }
+    },
+    {
+      "id": "repair-unknown-citation",
+      "description": "Draft cites an unknown UID; deterministic verifier fails and answer_repair_v1 fixes it once.",
+      "session_id": "eval-repair",
+      "turns": [
+        {
+          "user": "What does section 15 allow?",
+          "serving_response": "Section 15 allows a deduction [ITA_2025:SEC:999].",
+          "repair_response": {
+            "answer": "Section 15 allows a deduction [ITA_2025:SEC:15]."
+          },
+          "updater_response": {},
+          "expected_citations": ["ITA_2025:SEC:15"],
+          "expected_repairs": 1,
+          "max_hot_path_llm_calls": 2
+        }
+      ]
+    },
+    {
+      "id": "stub-rule-disclosure",
+      "description": "Question on an un-ingested rule stub requires explicit has_full_text=false disclosure.",
+      "session_id": "eval-stub-rule",
+      "turns": [
+        {
+          "user": "What does Rule 163 say?",
+          "serving_response": "Rule 163 of the Income Tax Rules, 2026 is referenced, but its full statutory text is not yet loaded in KB [ITR_2026:RULE:163].",
+          "updater_response": {},
+          "expected_citations": ["ITR_2026:RULE:163"],
+          "expected_stub_disclosure": true,
+          "max_hot_path_llm_calls": 2
+        }
+      ]
+    },
+    {
+      "id": "rolling-summary",
+      "description": "Conversation longer than summary trigger is compressed by the same session_updater_v1 call.",
+      "session_id": "eval-rolling-summary",
+      "settings": {"stm_max_turns": 2, "stm_summary_trigger": 4},
+      "turns": [
+        {
+          "user": "Question one about section 15",
+          "serving_response": "Section 15 allows a deduction [ITA_2025:SEC:15].",
+          "updater_response": {},
+          "expected_citations": ["ITA_2025:SEC:15"],
+          "max_hot_path_llm_calls": 2
+        },
+        {
+          "user": "Question two about section 15",
+          "serving_response": "Section 15 allows a deduction [ITA_2025:SEC:15].",
+          "updater_response": {},
+          "expected_citations": ["ITA_2025:SEC:15"],
+          "max_hot_path_llm_calls": 2
+        },
+        {
+          "user": "Question three about section 15",
+          "serving_response": "Section 15 allows a deduction [ITA_2025:SEC:15].",
+          "updater_response": {
+            "rolling_summary": "Earlier turns asked about the section 15 deduction."
+          },
+          "expected_citations": ["ITA_2025:SEC:15"],
+          "max_hot_path_llm_calls": 2
+        }
+      ],
+      "expected_rolling_summary_contains": "section 15 deduction",
+      "expected_turn_indices": [4, 5],
+      "expected_summary_through_turn": 3
+    }
+  ]
+}

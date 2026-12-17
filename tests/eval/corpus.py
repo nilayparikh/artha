@@ -8,11 +8,18 @@ from tests.unit.serving.helpers import (
     DIM,
     add_note,
     build_serving_kb,
+    lexical_vector,
     make_lexical_embeddings,
     make_settings,
 )
 from virtual_ca.config import Settings
-from virtual_ca.models import Applicability, GraphEdge, GraphNode
+from virtual_ca.models import (
+    Applicability,
+    Chunk,
+    ChunkMetadata,
+    GraphEdge,
+    GraphNode,
+)
 from virtual_ca.serving.agent import ServingAgent
 from virtual_ca.storage.factory import Storage
 
@@ -81,6 +88,50 @@ async def build_eval_kb(tmp_path: Path) -> tuple[Storage, Settings]:
             target_uid="CONCEPT:capital-expenditure",
             edge_type="TAGGED_WITH",
             properties={"confidence": 0.9, "evidence": "capital expenditure deduction"},
+        )
+    )
+    # An omitted-mapping provision (not produced by the mapping table parser,
+    # but part of the controlled mapping vocabulary and verifier checks).
+    omitted_chunk = Chunk(
+        uid="ITA_2025:SEC:40",
+        doc_id="doc-serving",
+        statute_code="ITA_2025",
+        entity_type="section",
+        section_number="40",
+        title="Omitted provision",
+        markdown_content=(
+            "Omitted provision. 40. This provision corresponds to a 1961 Act provision "
+            "that has been omitted and has no direct equivalent."
+        ),
+        metadata=ChunkMetadata(
+            context_header="Omitted provision — Section 40, Income-tax Act, 2025",
+            mapping_type="omitted",
+            mapping_remarks="No corresponding 1961 Act provision",
+            method="deterministic",
+        ),
+    )
+    storage.fts.index_chunks([omitted_chunk])
+    storage.vector.upsert(
+        [omitted_chunk],
+        [
+            lexical_vector(
+                f"{omitted_chunk.metadata.context_header}\n{omitted_chunk.title}\n"
+                f"{omitted_chunk.statute_code}\n{omitted_chunk.markdown_content}",
+                settings.embedding_dim,
+            )
+        ],
+    )
+    storage.graph.upsert_node(
+        GraphNode(
+            uid="ITA_2025:SEC:40",
+            label="Section",
+            properties={
+                "section_number": "40",
+                "title": "Omitted provision",
+                "statute_code": "ITA_2025",
+                "stub": False,
+                "has_full_text": True,
+            },
         )
     )
     return storage, settings

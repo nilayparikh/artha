@@ -675,12 +675,17 @@ buffer+summary); Serving Agent with 4 tools + bounded loop; deterministic verifi
 (profile + "second proviso" + stub disclosure) passes; hot path ≤ 2 LLM calls; citations 100% valid;
 small-to-big hydration verified; gate: **local golden eval Hit@8 ≥ 0.90** (initial eval built here).
 
-### Phase 6 — Evaluation, Hardening & Live Integration (≈1–2 days)
+### Phase 6 — Evaluation, Hardening & Live Integration (≈1–2 days) ✅ (done)
 
-Golden evaluation runner (`tests/eval/`), metrics report, failure-driven tuning (prompts/ranking/
-hydration budgets), `structure_repair_v1` only if deterministic repairs leave gaps, live
-`scripts/integration_check.py` (barsana embeddings + LLM, mini learn/ask, optional real bundle).
-**Accept:** eval thresholds from §3 met; integration script passes; docs updated.
+Golden evaluation runner (`tests/eval/`), metrics report (`tests/eval/eval_report.json`),
+failure-driven tuning (context selection/budgets, expansion decay, title boost, FTS BM25
+column weights, table heuristics), `structure_repair_v1` deferred (deterministic repairs leave
+no eval gaps), live `scripts/integration_check.py` (barsana `/models` + chat/JSON/tool smoke,
+2,560-dim embeddings, mini learn → query/ask, optional real bundle).
+**Accept:** eval thresholds from §3 met (all gates pass; synthetic Hit@8 1.000, reference
+Hit@8 1.000, mapping-pair recall 1.000, citation resolution 100%, unsupported claims 0%,
+mapping flags 100%, stub disclosure 100%, STM slots 100%, table classification 100%);
+integration script passes live; docs updated.
 
 **Total:** MVP (Phases 1–5) ≈ 8–10 dev-days; full (Phases 1–6) ≈ 10–12 dev-days. Storage remains
 all-local embedded (ChromaDB + NetworkX + SQLite); there is no Postgres/AGE/pgvector phase.

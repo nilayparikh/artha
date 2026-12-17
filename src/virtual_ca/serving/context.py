@@ -281,14 +281,18 @@ def assemble_context(
     *,
     max_chars: int = 24000,
     max_blocks: int | None = None,
+    max_block_chars: int | None = 6000,
 ) -> list[ContextBlock]:
-    """Order blocks by authority tier (relevance within tier) within a char budget.
+    """Select blocks within a char budget and order them by authority tier.
 
-    Deduplicates by UID (first occurrence wins). Blocks are ordered with the
-    authority tier primary and descending retrieval score secondary. When the
-    budget is exceeded remaining blocks are dropped; the first block is
-    truncated if it alone exceeds the budget so callers always get at least
-    one block when candidates exist.
+    Deduplicates by UID (first occurrence wins). Blocks are **selected** in
+    descending retrieval-score order (so highly relevant prior-Act stubs,
+    rules, forms and memory notes are not crowded out by long current-Act
+    blocks), with per-block content capped at ``max_block_chars`` before the
+    budget check. The selected blocks are then **ordered** by authority tier
+    (authority order primary, relevance within tier) for the prompt context.
+    When even the first block exceeds the budget it is truncated so callers
+    always receive at least one block when candidates exist.
     """
     deduped: dict[str, ContextBlock] = {}
     for block in blocks:
@@ -298,18 +302,27 @@ def assemble_context(
         return []
     score_map = scores or {}
 
-    def sort_key(block: ContextBlock) -> tuple[int, float, str]:
+    def capped(block: ContextBlock) -> ContextBlock:
+        if max_block_chars is not None and len(block.markdown_content) > max_block_chars:
+            return block.model_copy(
+                update={"markdown_content": block.markdown_content[: max_block_chars - 3] + "..."}
+            )
+        return block
+
+    candidates = [capped(block) for block in deduped.values()]
+
+    def select_key(block: ContextBlock) -> tuple[float, int, str]:
         tier = block.authority_tier or authority_tier_for_block(block)
         return (
-            authority_rank(tier),
             -float(score_map.get(block.uid, 0.0)),
+            authority_rank(tier),
             block.uid,
         )
 
-    ordered = sorted(deduped.values(), key=sort_key)
+    ordered_for_selection = sorted(candidates, key=select_key)
     selected: list[ContextBlock] = []
     used = 0
-    for block in ordered:
+    for block in ordered_for_selection:
         if max_blocks is not None and len(selected) >= max_blocks:
             break
         size = block_estimated_size(block)
@@ -325,4 +338,13 @@ def assemble_context(
             continue
         selected.append(block)
         used += size
-    return selected
+
+    def output_key(block: ContextBlock) -> tuple[int, float, str]:
+        tier = block.authority_tier or authority_tier_for_block(block)
+        return (
+            authority_rank(tier),
+            -float(score_map.get(block.uid, 0.0)),
+            block.uid,
+        )
+
+    return sorted(selected, key=output_key)

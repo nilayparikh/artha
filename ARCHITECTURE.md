@@ -471,12 +471,18 @@ Library: `VirtualCA(config)` → `.learn()`, `.query()`, `.ask()`, `.session()`;
   failure; hot-path call count ≤ 2 LLM calls.
 - **Reference bundle regression (local, skipped if absent):** 910 pages, 303 tables, 29 mapping
   tables, 43 degraded, 536/536 sections or reported misses, glitch repairs, section 2/3 boundaries.
-- **Golden eval (`tests/eval/`, Phase 6):** ~30–40 queries + multi-turn scripts; metrics Hit@8 ≥
-  0.90 (release gate), MRR, mapping recall, citation resolution 100%, unsupported claim rate
-  0%, mapping-flag completeness 100%, stub disclosure, STM accuracy, learning calls/tokens/cost.
-- **Live integration (`scripts/integration_check.py`):** `qwen3.8-flash-next` chat + JSON + tool
-  smoke; embeddings 2,560 dims; mini learn → query/ask with live LLM; optional real bundle learn.
-  Non-zero exit on failure; keys never printed.
+- **Golden eval (`tests/eval/`, Phase 6 ✅):** 34 synthetic queries + 27 reference-bundle
+  queries + 5 multi-turn scripts (10 turns); metrics report in `tests/eval/eval_report.json`:
+  Hit@8 **1.000** (synthetic 34/34, reference 27/27), MRR (0.919 / 0.909), mapping-pair recall
+  **1.000** (9/9 / 17/17), citation resolution **100%**, unsupported claim rate **0%**,
+  mapping-flag completeness **100%**, stub disclosure **100%**, STM slot accuracy **100%**,
+  table classification accuracy **100%**, learning calls/tokens/cost/latency recorded;
+  query p50 ~17 ms synthetic / ~63 ms reference (< 1 s gate).
+- **Live integration (`scripts/integration_check.py` ✅):** `/models` + `qwen3.8-flash-next`
+  chat + JSON + forced tool-call smoke; embeddings 2,560 dims; mini auto-learn on the
+  hierarchy fixture → query/ask with live LLM (verification + citation resolution + session)
+  → stats; optional real bundle learn via `--real-bundle`; non-zero exit on failure; keys
+  never printed (redacted errors).
 
 ---
 
@@ -498,8 +504,11 @@ Library: `VirtualCA(config)` → `.learn()`, `.query()`, `.ask()`, `.session()`;
   small-to-big hydration + authority context), STM sessions, tools, Serving Agent hot path,
   deterministic verifier + conditional repair, `session_updater_v1`, CLI `query`/`ask`/`chat`/
   `stats`; initial golden eval Hit@8 = 1.00 (gate ≥ 0.90).
-- **Phase 6 — Evaluation, Hardening & Live Integration (≈1–2d):** golden eval runner, tuning,
-  `structure_repair_v1` only if needed, live integration script, docs.
+- **Phase 6 — Evaluation, Hardening & Live Integration (≈1–2d) ✅:** golden eval runner
+  (retrieval + reference bundle + multi-turn + learning/table metrics), failure-driven tuning
+  (context selection/relevance budget, expansion decay, title boost, FTS BM25 column weights,
+  table heuristics), live integration script, docs; `structure_repair_v1` remains deferred
+  (deterministic repairs + all eval gates pass).
 
 MVP (Phases 1–5) ≈ 8–10 dev-days; full (Phases 1–6) ≈ 10–12 dev-days. Storage stays all-local
 embedded; there is no Postgres/AGE/pgvector phase.

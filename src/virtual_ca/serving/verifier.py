@@ -193,7 +193,8 @@ def _identifier_in_text(identifier: str, texts: Iterable[str]) -> bool:
     return any(pattern.search(text) for text in texts)
 
 
-def _has_stub_disclosure(answer: str) -> bool:
+def has_stub_disclosure(answer: str) -> bool:
+    """Return True when ``answer`` explicitly discloses missing/stub full text."""
     if any(pattern.search(answer) for pattern in _STUB_DISCLOSURE_PATTERNS):
         return True
     lowered = answer.lower()
@@ -206,6 +207,10 @@ def _has_stub_disclosure(answer: str) -> bool:
             or "kb" in lowered
         )
     )
+
+
+def _has_stub_disclosure(answer: str) -> bool:
+    return has_stub_disclosure(answer)
 
 
 def _is_refusal(answer: str) -> bool:

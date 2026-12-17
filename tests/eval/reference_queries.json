@@ -1,0 +1,198 @@
+{
+  "version": 1,
+  "description": "Reference-bundle golden retrieval queries (ITA_2025; direct mappings, split, merged, new). Skipped if the git-ignored reference bundle is absent.",
+  "cases": [
+    {
+      "id": "ref-r1",
+      "category": "direct_lookup",
+      "question": "What is the short title, extent and commencement of the Income-tax Act, 2025?",
+      "expected_uids": ["ITA_2025:SEC:1"]
+    },
+    {
+      "id": "ref-r2",
+      "category": "direct_lookup",
+      "question": "Define accountant under the Income-tax Act, 2025",
+      "expected_uids": ["ITA_2025:SEC:2"]
+    },
+    {
+      "id": "ref-r3",
+      "category": "direct_lookup",
+      "question": "Salaries income chargeable to tax under section 15",
+      "expected_uids": ["ITA_2025:SEC:15"]
+    },
+    {
+      "id": "ref-r4",
+      "category": "direct_lookup",
+      "question": "Apportionment of income between spouses governed by Portuguese Civil Code",
+      "expected_uids": ["ITA_2025:SEC:10"]
+    },
+    {
+      "id": "ref-r5",
+      "category": "direct_lookup",
+      "question": "Repeal and savings",
+      "expected_uids": ["ITA_2025:SEC:536"]
+    },
+    {
+      "id": "ref-r6",
+      "category": "direct_lookup",
+      "question": "Deductions to be made in computing total income",
+      "expected_uids": ["ITA_2025:SEC:122"]
+    },
+    {
+      "id": "ref-r7",
+      "category": "direct_lookup",
+      "question": "Deduction for life insurance premia deferred annuity contributions to provident fund",
+      "expected_uids": ["ITA_2025:SEC:123"]
+    },
+    {
+      "id": "ref-r8",
+      "category": "direct_lookup",
+      "question": "Deduction in respect of maintenance including medical treatment of a dependant",
+      "expected_uids": ["ITA_2025:SEC:127"]
+    },
+    {
+      "id": "ref-r9",
+      "category": "direct_lookup",
+      "question": "Heads of income",
+      "expected_uids": ["ITA_2025:SEC:13", "ITA_2025:SEC:14"]
+    },
+    {
+      "id": "ref-r10",
+      "category": "direct_lookup",
+      "question": "Income deemed to accrue or arise in India",
+      "expected_uids": ["ITA_2025:SEC:9"]
+    },
+    {
+      "id": "ref-r11",
+      "category": "direct_lookup",
+      "question": "Income from salary perquisite profits in lieu of salary",
+      "expected_uids": ["ITA_2025:SEC:16", "ITA_2025:SEC:17", "ITA_2025:SEC:18"]
+    },
+    {
+      "id": "ref-r12",
+      "category": "direct_lookup",
+      "question": "Charge of tax",
+      "expected_uids": ["ITA_2025:SEC:107"]
+    },
+    {
+      "id": "ref-m1",
+      "category": "mapping_direct",
+      "question": "How does section 123 of the 2025 Act map to the 1961 Act?",
+      "expected_uids": ["ITA_2025:SEC:123", "ITA_1961:SEC:80CCE"],
+      "expected_pairs": [["ITA_2025:SEC:123", "ITA_1961:SEC:80CCE"]]
+    },
+    {
+      "id": "ref-m2",
+      "category": "mapping_direct",
+      "question": "Mapping of section 122 to the Income-tax Act, 1961",
+      "expected_uids": ["ITA_2025:SEC:122", "ITA_1961:SEC:80B"],
+      "expected_pairs": [["ITA_2025:SEC:122", "ITA_1961:SEC:80B"]]
+    },
+    {
+      "id": "ref-m3",
+      "category": "mapping_direct",
+      "question": "Parallel section in the 1961 Act for section 127",
+      "expected_uids": ["ITA_2025:SEC:127", "ITA_1961:SEC:80DD"],
+      "expected_pairs": [["ITA_2025:SEC:127", "ITA_1961:SEC:80DD"]]
+    },
+    {
+      "id": "ref-m4",
+      "category": "mapping_direct",
+      "question": "Which 2025 section corresponds to section 80CCE of the 1961 Act?",
+      "expected_uids": ["ITA_2025:SEC:123", "ITA_1961:SEC:80CCE"],
+      "expected_pairs": [["ITA_2025:SEC:123", "ITA_1961:SEC:80CCE"]]
+    },
+    {
+      "id": "ref-m5",
+      "category": "mapping_direct",
+      "question": "Which 2025 section corresponds to section 297 of the 1961 Act?",
+      "expected_uids": ["ITA_2025:SEC:536", "ITA_1961:SEC:297"],
+      "expected_pairs": [["ITA_2025:SEC:536", "ITA_1961:SEC:297"]]
+    },
+    {
+      "id": "ref-m6",
+      "category": "mapping_direct",
+      "question": "Mapping of section 1 of the 2025 Act to the 1961 Act",
+      "expected_uids": ["ITA_2025:SEC:1", "ITA_1961:SEC:1"],
+      "expected_pairs": [["ITA_2025:SEC:1", "ITA_1961:SEC:1"]]
+    },
+    {
+      "id": "ref-s1",
+      "category": "mapping_split",
+      "question": "How does section 9 of the 2025 Act map to the 1961 Act?",
+      "expected_uids": ["ITA_2025:SEC:9", "ITA_1961:SEC:9", "ITA_1961:SEC:9A"],
+      "expected_pairs": [
+        ["ITA_2025:SEC:9", "ITA_1961:SEC:9"],
+        ["ITA_2025:SEC:9", "ITA_1961:SEC:9A"]
+      ]
+    },
+    {
+      "id": "ref-s2",
+      "category": "mapping_split",
+      "question": "How does section 12 map to old sections 13A and 13B?",
+      "expected_uids": ["ITA_2025:SEC:12", "ITA_1961:SEC:13A", "ITA_1961:SEC:13B"],
+      "expected_pairs": [
+        ["ITA_2025:SEC:12", "ITA_1961:SEC:13A"],
+        ["ITA_2025:SEC:12", "ITA_1961:SEC:13B"]
+      ]
+    },
+    {
+      "id": "ref-s3",
+      "category": "mapping_split",
+      "question": "Section 183 mapping to the 1961 Act",
+      "expected_uids": ["ITA_2025:SEC:183", "ITA_1961:SEC:100", "ITA_1961:SEC:101"],
+      "expected_pairs": [
+        ["ITA_2025:SEC:183", "ITA_1961:SEC:100"],
+        ["ITA_2025:SEC:183", "ITA_1961:SEC:101"]
+      ]
+    },
+    {
+      "id": "ref-g1",
+      "category": "mapping_merged",
+      "question": "How does section 16 map to section 17 of the 1961 Act?",
+      "expected_uids": ["ITA_2025:SEC:16", "ITA_1961:SEC:17"],
+      "expected_pairs": [["ITA_2025:SEC:16", "ITA_1961:SEC:17"]]
+    },
+    {
+      "id": "ref-g2",
+      "category": "mapping_merged",
+      "question": "How does section 17 map to the 1961 Act?",
+      "expected_uids": ["ITA_2025:SEC:17", "ITA_1961:SEC:17"],
+      "expected_pairs": [["ITA_2025:SEC:17", "ITA_1961:SEC:17"]]
+    },
+    {
+      "id": "ref-g3",
+      "category": "mapping_merged",
+      "question": "Which 2025 sections correspond to section 17 of the 1961 Act?",
+      "expected_uids": [
+        "ITA_2025:SEC:16",
+        "ITA_2025:SEC:17",
+        "ITA_2025:SEC:18",
+        "ITA_1961:SEC:17"
+      ],
+      "expected_pairs": [
+        ["ITA_2025:SEC:16", "ITA_1961:SEC:17"],
+        ["ITA_2025:SEC:17", "ITA_1961:SEC:17"],
+        ["ITA_2025:SEC:18", "ITA_1961:SEC:17"]
+      ]
+    },
+    {
+      "id": "ref-n1",
+      "category": "mapping_new",
+      "question": "Is section 107 of the 2025 Act a new provision?",
+      "expected_uids": ["ITA_2025:SEC:107"]
+    },
+    {
+      "id": "ref-n2",
+      "category": "mapping_new",
+      "question": "How does section 138 map to the 1961 Act?",
+      "expected_uids": ["ITA_2025:SEC:138"]
+    },
+    {
+      "id": "ref-n3",
+      "category": "mapping_new",
+      "question": "How does section 140 map to the 1961 Act?",
+      "expected_uids": ["ITA_2025:SEC:140"]
+    }
+  ]
+}

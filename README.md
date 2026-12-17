@@ -8,7 +8,7 @@ statutes: ICAI **Income-tax Act, 2025 / Income-tax Rules, 2026** compendiums and
 - End-to-end implementation blueprint / phases / STM / eval: [`PROPOSAL.md`](PROPOSAL.md)
 - Repository conventions, invariants & progress: [`AGENTS.md`](AGENTS.md)
 
-> **Status:** Phases 0–5 complete (MVP milestone reached); architecture v3.2 adopted (offline
+> **Status:** **Phases 0–6 complete (all delivery phases).** Architecture v3.2 adopted (offline
 > post-Docling bundles, dual-loop Learning + Serving agent, Short-Term Memory, contextual
 > retrieval, small-to-big hydration, `qwen3.8-flash-next`, **all-local embedded storage — no
 > Postgres/AGE/pgvector, no Docker, no serving process**). Config, data models, storage
@@ -20,13 +20,14 @@ statutes: ICAI **Income-tax Act, 2025 / Income-tax Rules, 2026** compendiums and
 > validation gate, ledger), the **lean Learning Agent + LTM commit** (versioned 3-prompt
 > registry, strict proposal validation gates, table facts, unified section enrichment,
 > contextual embeddings + Chroma vectors, review queue, budget/cache handling, `learn --llm
-> auto|off|full` + `review` CLI), and the **lean Serving + STM stack** (`serving/`: deterministic
+> auto|off|full` + `review` CLI), the **lean Serving + STM stack** (`serving/`: deterministic
 > citation analysis, RRF + soft applicability boost, graph 1-hop expansion, Small-to-Big
 > hydration, authority context assembly, 4 strict tools, deterministic verifier + one-shot
 > repair, STM sessions/profile/working memory/rolling summary, `session_updater_v1`,
-> `query`/`ask`/`chat`/`stats` CLI, `VirtualCA` facade, initial golden eval Hit@8 ≥ 0.90) are
-> implemented with 365 offline tests. Phase 6 (expanded evaluation, hardening, live integration
-> script) is next.
+> `query`/`ask`/`chat`/`stats` CLI, `VirtualCA` facade), and **Phase 6 evaluation + hardening +
+> live integration** (expanded golden eval with multi-turn scripts, reference-bundle eval and
+> metrics report, tuning, `scripts/integration_check.py`) are implemented with 372 offline
+> tests.
 
 ## Architecture at a glance
 
@@ -178,7 +179,8 @@ virtual-ca/
 ├── .pre-commit-config.yaml  # ruff + hygiene hooks
 ├── .github/workflows/ci.yml # lint, format, typecheck, tests
 ├── data/examples/           # offline post-Docling bundles (git-ignored content)
-├── scripts/                 # integration_check.py (Phase 6)
+├── scripts/                 # integration_check.py (live gateway + optional real bundle),
+│                            # learn_reference_bundle.py, probe_reference_bundle.py
 ├── src/virtual_ca/
 │   ├── __init__.py
 │   ├── py.typed
@@ -205,8 +207,8 @@ virtual-ca/
     │                        # regression (loads + deterministic learn + auto dry-run limited)
     ├── fixtures/            # synthetic Docling/wrapped/Markdown fixtures + metadata.json
     │                        # + mapping-glitch and hierarchy fixtures (Phase 3)
-    └── eval/                # initial golden retrieval eval (31 cases, Hit@8 ≥ 0.90) (Phase 5);
-                             # expanded answer/multi-turn metrics (Phase 6)
+    └── eval/                # golden retrieval eval (34 synthetic + 27 reference queries),
+                             # multi-turn scripts, learning/table eval, runner, eval_report.json
 ```
 
 ## Development commands
@@ -219,6 +221,9 @@ virtual-ca/
 | Lint | `.\.venv\Scripts\python.exe -m ruff check .` |
 | Format | `.\.venv\Scripts\python.exe -m ruff format .` |
 | Type check | `.\.venv\Scripts\python.exe -m mypy` |
+| Golden eval (offline, fast) | `.\.venv\Scripts\python.exe -m tests.eval.runner` |
+| Golden eval (with reference bundle + report) | `.\.venv\Scripts\python.exe -m tests.eval.runner --reference --report tests/eval/eval_report.json` |
+| Live integration check | `.\.venv\Scripts\python.exe scripts\integration_check.py` (optional `--real-bundle`) |
 | CLI version | `.\.venv\Scripts\virtual-ca.exe --version` |
 
 ## Roadmap
@@ -229,9 +234,29 @@ virtual-ca/
 - [x] **Phase 3** — Deterministic Learning core: table state machine, UID normalization, hierarchy segmentation, graph/link extraction, ledger, `learn --llm off`
 - [x] **Phase 4** — Lean Learning Agent (3 prompts) + validation gate + contextual embeddings + LTM commit + `learn`/`review` CLI, budget/cache/idempotency
 - [x] **Phase 5 (MVP)** — Lean Serving + STM: RRF + soft boost, small-to-big hydration, tools, Serving Agent, deterministic verifier, CLI `query`/`ask`/`chat`/`stats`; initial golden eval Hit@8 = 1.00 (gate ≥ 0.90)
-- [ ] **Phase 6** — Evaluation, hardening & live integration (`scripts/integration_check.py`)
+- [x] **Phase 6** — Evaluation, hardening & live integration: expanded golden eval (retrieval Hit@8/MRR/mapping-pair recall/latency, multi-turn dialogue/STM/citation/mapping/stub/repair metrics, table classification, learning cost/safety, reference-bundle gate), tuning, live `scripts/integration_check.py`
 
 Storage stays **all-local embedded** (ChromaDB + NetworkX + SQLite); there is no Postgres/AGE/pgvector phase.
+
+## Golden evaluation & live integration
+
+The offline golden eval runner (`tests/eval/`, report committed at `tests/eval/eval_report.json`)
+covers 34 synthetic queries (direct lookups, direct/split/merged/new/omitted mappings with
+expected new↔old pairs, rules/forms, notes/applicability, rates/thresholds, conceptual), 5
+scripted multi-turn dialogues (profile slots, second-proviso follow-up via working memory,
+slot override history, repair-once, stub disclosure, rolling summary), 10 labeled table
+classification cases, a scripted Learning Agent cost/safety job, and an optional reference
+bundle eval (27 queries, 17 mapping pairs). Current result: all gates pass — synthetic
+Hit@8 **1.000** (34/34), mapping-pair recall **1.000** (9/9), reference Hit@8 **1.000**
+(27/27), mapping-pair recall **1.000** (17/17); citation resolution 1.000, unsupported claim
+rate 0.000, mapping-flag completeness 1.000, stub disclosure accuracy 1.000, STM slot accuracy
+1.000, hot path max 2 calls on scripted turns, query p50 ~63 ms on the reference KB.
+
+`scripts/integration_check.py` runs the live barsana checks: `/models`, chat + JSON-mode +
+tool-call smoke, 2,560-dim embeddings, mini auto-learn on the hierarchy fixture → query/ask
+with verification + citation resolution + session persistence → stats; `--real-bundle [PATH]`
+adds an optional full reference-bundle learn report + stats (expensive). It exits non-zero on
+failure and never prints API keys.
 
 ## Official references
 

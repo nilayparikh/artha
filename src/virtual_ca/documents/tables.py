@@ -236,12 +236,18 @@ def guess_classification(
             0.7,
             "4-column shape with section/page/parallel headers",
         )
-    if "contents" in text or "index" in text:
-        return "toc", 0.6, "caption/heading mentions contents/index"
+    if "contents" in text:
+        return "toc", 0.6, "caption/heading mentions contents"
+    if "index" in text:
+        return "index", 0.6, "caption/heading mentions index"
     if "rate" in text or "slab" in text:
         return "rate_or_slab_table", 0.6, "caption/heading mentions rates/slabs"
-    if "form" in text:
-        return "compliance_or_form_table", 0.5, "caption/heading mentions forms"
+    if "rate" in joined or "slab" in joined:
+        return "rate_or_slab_table", 0.55, "table cells mention rates/slabs"
+    if "form" in text or "compliance" in text:
+        return "compliance_or_form_table", 0.5, "caption/heading mentions forms/compliance"
+    if any(token in joined for token in ("form no.", "due date", "return", "audit report")):
+        return "compliance_or_form_table", 0.45, "table cells mention forms/compliance"
     return None
 
 

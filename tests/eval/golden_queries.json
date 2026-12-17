@@ -66,19 +66,28 @@
       "id": "mapping-01",
       "category": "mapping",
       "question": "How does section 20 of the 2025 Act map to the 1961 Act?",
-      "expected_uids": ["ITA_2025:SEC:20", "ITA_1961:SEC:20", "ITA_1961:SEC:21"]
+      "expected_uids": ["ITA_2025:SEC:20", "ITA_1961:SEC:20", "ITA_1961:SEC:21"],
+      "expected_pairs": [
+        ["ITA_2025:SEC:20", "ITA_1961:SEC:20"],
+        ["ITA_2025:SEC:20", "ITA_1961:SEC:21"]
+      ]
     },
     {
       "id": "mapping-02",
       "category": "mapping",
       "question": "What is the mapping for section 25 under the 1961 Act?",
-      "expected_uids": ["ITA_2025:SEC:25", "ITA_1961:SEC:44"]
+      "expected_uids": ["ITA_2025:SEC:25", "ITA_1961:SEC:44"],
+      "expected_pairs": [["ITA_2025:SEC:25", "ITA_1961:SEC:44"]]
     },
     {
       "id": "mapping-03",
       "category": "mapping",
       "question": "How does section 44 of the 1961 Act map to the 2025 Act?",
-      "expected_uids": ["ITA_2025:SEC:25", "ITA_2025:SEC:26", "ITA_1961:SEC:44"]
+      "expected_uids": ["ITA_2025:SEC:25", "ITA_2025:SEC:26", "ITA_1961:SEC:44"],
+      "expected_pairs": [
+        ["ITA_2025:SEC:25", "ITA_1961:SEC:44"],
+        ["ITA_2025:SEC:26", "ITA_1961:SEC:44"]
+      ]
     },
     {
       "id": "mapping-04",
@@ -90,25 +99,35 @@
       "id": "mapping-05",
       "category": "mapping",
       "question": "Direct mapping of section 10 to the 1961 Act",
-      "expected_uids": ["ITA_2025:SEC:10", "ITA_1961:SEC:10"]
+      "expected_uids": ["ITA_2025:SEC:10", "ITA_1961:SEC:10"],
+      "expected_pairs": [["ITA_2025:SEC:10", "ITA_1961:SEC:10"]]
     },
     {
       "id": "mapping-06",
       "category": "mapping",
       "question": "Section 15 parallel section in the Income-tax Act, 1961",
-      "expected_uids": ["ITA_2025:SEC:15", "ITA_1961:SEC:15"]
+      "expected_uids": ["ITA_2025:SEC:15", "ITA_1961:SEC:15"],
+      "expected_pairs": [["ITA_2025:SEC:15", "ITA_1961:SEC:15"]]
     },
     {
       "id": "mapping-07",
       "category": "mapping",
       "question": "Section 21 of the 1961 Act corresponds to which 2025 section?",
-      "expected_uids": ["ITA_2025:SEC:20", "ITA_1961:SEC:21"]
+      "expected_uids": ["ITA_2025:SEC:20", "ITA_1961:SEC:21"],
+      "expected_pairs": [["ITA_2025:SEC:20", "ITA_1961:SEC:21"]]
     },
     {
       "id": "mapping-08",
       "category": "mapping",
       "question": "Mapping of section 26 to old section 44",
-      "expected_uids": ["ITA_2025:SEC:26", "ITA_1961:SEC:44"]
+      "expected_uids": ["ITA_2025:SEC:26", "ITA_1961:SEC:44"],
+      "expected_pairs": [["ITA_2025:SEC:26", "ITA_1961:SEC:44"]]
+    },
+    {
+      "id": "mapping-09",
+      "category": "mapping",
+      "question": "Which 2025 provision has an omitted mapping to the 1961 Act?",
+      "expected_uids": ["ITA_2025:SEC:40"]
     },
     {
       "id": "rules-forms-01",
@@ -196,6 +215,18 @@
       "category": "conceptual",
       "question": "A Company wants a special deduction and must file an audit report",
       "expected_uids": ["ITA_2025:SEC:20", "ITA_2025:SUB:20-1", "ITA_2025:SUB:20-2"]
+    },
+    {
+      "id": "rates-01",
+      "category": "rates_thresholds",
+      "question": "What is the tax rate for a Company under the new regime for AY 2026-27?",
+      "expected_uids": ["ITA_2025:MEM:TBL-0002-fact-01", "ITA_2025:SEC:30"]
+    },
+    {
+      "id": "rates-02",
+      "category": "rates_thresholds",
+      "question": "What is the agricultural exemption limit for an Individual?",
+      "expected_uids": ["ITA_2025:MEM:TBL-0001-fact-01", "ITA_2025:SEC:10"]
     }
   ]
 }

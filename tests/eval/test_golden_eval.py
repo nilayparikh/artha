@@ -18,6 +18,7 @@ async def test_golden_retrieval_hit_at_8_gate(tmp_path: Path) -> None:
         "rules_forms",
         "notes_applicability",
         "conceptual",
+        "rates_thresholds",
     } <= categories
     storage, settings = await build_eval_kb(tmp_path)
     agent = make_eval_agent(storage, settings)
@@ -30,6 +31,9 @@ async def test_golden_retrieval_hit_at_8_gate(tmp_path: Path) -> None:
     assert metrics.total == len(cases)
     assert metrics.hit_at_k >= 0.90, summary
     assert metrics.gate_passed is True
+    assert metrics.mapping_pairs_total > 0
+    assert metrics.mapping_pair_recall >= 0.90, summary
+    assert metrics.query_p50_ms < 1000.0
     assert metrics.mrr >= 0.60, summary
     for category, values in metrics.per_category.items():
         assert values["total"] > 0, category
