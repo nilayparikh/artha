@@ -1,10 +1,16 @@
 """Console entry point for the ``virtual-ca`` command.
 
-Subcommands: ``learn`` (deterministic + validated LLM enrichment with
-``--llm auto|off|full``, ``--dry-run``, ``--force``, ``--limit-sections``,
-``--report``), ``review`` (pending rejected/low-confidence proposals) and
-``version``. Storage and settings come from ``Settings``/``create_storage``;
-tests inject them through ``run_learn_command`` / ``run_review_command``.
+Subcommands:
+- ``learn`` — deterministic + validated LLM enrichment (auto/off/full, budget,
+  dry-run, report).
+- ``query`` — context blocks only, no LLM (RRF + graph + hydration).
+- ``ask`` — grounded cited answer + verification (+ STM session).
+- ``chat`` — interactive persistent session (``--session-id``,
+  ``--new-session``, ``--reset-session``).
+- ``stats`` — local KB counts (docs, sections, rules, forms, edges, chunks,
+  notes/concepts).
+- ``review`` — pending rejected/low-confidence proposals.
+- ``version``.
 """
 
 from __future__ import annotations
@@ -14,14 +20,19 @@ import asyncio
 import json
 import logging
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import TextIO
 
 from virtual_ca import __version__
+from virtual_ca.app import collect_stats, stats_summary
 from virtual_ca.clients.embeddings import EmbeddingsClient
-from virtual_ca.clients.llm import LLMClient
+from virtual_ca.clients.llm import LLMClient, LLMError
 from virtual_ca.config import Settings, get_settings
 from virtual_ca.learning.agent import LearningAgent
+from virtual_ca.models import Answer, ContextBlock, QueryResult
+from virtual_ca.serving.agent import ServingAgent
+from virtual_ca.serving.stm import STMService
 from virtual_ca.storage.factory import Storage, create_storage
 
 logger = logging.getLogger(__name__)
@@ -50,6 +61,34 @@ def main(argv: Sequence[str] | None = None) -> int:
             return run_review_command(args, storage)
         finally:
             storage.close()
+    if args.command == "query":
+        settings = get_settings()
+        storage = create_storage(settings)
+        try:
+            return asyncio.run(run_query_command(args, settings, storage))
+        finally:
+            storage.close()
+    if args.command == "ask":
+        settings = get_settings()
+        storage = create_storage(settings)
+        try:
+            return asyncio.run(run_ask_command(args, settings, storage))
+        finally:
+            storage.close()
+    if args.command == "chat":
+        settings = get_settings()
+        storage = create_storage(settings)
+        try:
+            return asyncio.run(run_chat_command(args, settings, storage))
+        finally:
+            storage.close()
+    if args.command == "stats":
+        settings = get_settings()
+        storage = create_storage(settings)
+        try:
+            return run_stats_command(args, storage)
+        finally:
+            storage.close()
     parser.print_help(sys.stderr)
     return 2
 
@@ -61,6 +100,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="store_true", help="print the package version")
     subparsers = parser.add_subparsers(dest="command")
     subparsers.add_parser("version", help="print the package version")
+
     learn = subparsers.add_parser(
         "learn", help="load an offline bundle and commit knowledge (deterministic + LLM)"
     )
@@ -88,11 +128,42 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="write the JSON learning report(s) to this path",
     )
+
+    query = subparsers.add_parser("query", help="retrieve provenance-rich context blocks (no LLM)")
+    query.add_argument("question", help="question or search text")
+    query.add_argument("--top-k", type=int, default=None, help="number of hits to retrieve")
+    query.add_argument("--json", action="store_true", help="emit JSON")
+    query.add_argument("--statute", help="hard-filter retrieval to a statute code (e.g. ITA_2025)")
+    query.add_argument("--session-id", help="session id for STM working memory")
+
+    ask = subparsers.add_parser("ask", help="ask a grounded, cited question (LLM)")
+    ask.add_argument("question", help="question to answer")
+    ask.add_argument("--top-k", type=int, default=None, help="number of hits to retrieve")
+    ask.add_argument("--json", action="store_true", help="emit JSON")
+    ask.add_argument("--session-id", help="persistent session id for STM")
+    ask.add_argument("--show-trace", action="store_true", help="print retrieval/tool/STM trace")
+    ask.add_argument("--statute", help="hard-filter retrieval to a statute code")
+
+    chat = subparsers.add_parser("chat", help="interactive grounded chat with STM session")
+    chat.add_argument("--session-id", help="session id to use (default: 'default')")
+    chat.add_argument(
+        "--new-session", action="store_true", help="start a new random persistent session"
+    )
+    chat.add_argument(
+        "--reset-session", action="store_true", help="delete the selected session before chatting"
+    )
+
+    stats = subparsers.add_parser("stats", help="show local KB statistics")
+    stats.add_argument("--json", action="store_true", help="emit JSON")
+
     review = subparsers.add_parser(
         "review", help="list pending rejected/low-confidence proposals in the review queue"
     )
     review.add_argument("--json", action="store_true", help="emit JSON")
     return parser
+
+
+# --------------------------------------------------------------------- learn
 
 
 async def run_learn_command(
@@ -155,6 +226,9 @@ def _write_report(path: Path, payload: list[dict[str, object]]) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+# -------------------------------------------------------------------- review
+
+
 def run_review_command(args: argparse.Namespace, storage: Storage) -> int:
     """Execute the ``review`` subcommand (list pending review-queue items)."""
     items = storage.ledger.list_review_items(status="pending")
@@ -170,6 +244,192 @@ def run_review_command(args: argparse.Namespace, storage: Storage) -> int:
             f"#{item.id} [{item.stage}] {item.item_id} (run {item.run_id}): "
             f"{item.reason or item.status}"
         )
+    return 0
+
+
+# --------------------------------------------------------------- query / ask
+
+
+def _format_block(block: ContextBlock) -> str:
+    tier = block.authority_tier or "unknown"
+    header = (
+        f"[{block.uid}] ({tier}, {block.statute_code}, {block.entity_type}, "
+        f"has_full_text={str(block.has_full_text).lower()})"
+    )
+    if block.title:
+        header += f" {block.title}"
+    lines = [header]
+    if block.context_header:
+        lines.append(f"  context: {block.context_header}")
+    if block.mapping_type:
+        lines.append(f"  mapping_type: {block.mapping_type}")
+    if block.mapping_remarks:
+        lines.append(f"  mapping_remarks: {block.mapping_remarks}")
+    if block.page_range:
+        lines.append(f"  pages: {block.page_range[0]}-{block.page_range[1]}")
+    lines.append(block.markdown_content.strip())
+    return "\n".join(lines)
+
+
+async def run_query_command(
+    args: argparse.Namespace,
+    settings: Settings,
+    storage: Storage,
+    *,
+    embeddings: EmbeddingsClient | None = None,
+) -> int:
+    """Execute the ``query`` subcommand (context blocks only, no LLM)."""
+    agent = ServingAgent(storage, settings=settings, embeddings=embeddings)
+    try:
+        result: QueryResult = await agent.query(
+            args.question,
+            top_k=args.top_k,
+            statute_code=getattr(args, "statute", None),
+            session_id=args.session_id,
+        )
+    except ValueError as exc:
+        print(f"virtual-ca query: error: {exc}", file=sys.stderr)
+        return 2
+    finally:
+        await agent.close()
+    if getattr(args, "json", False):
+        print(result.model_dump_json(indent=2))
+        return 0
+    if not result.blocks:
+        print("no matching context blocks found")
+        return 0
+    for index, block in enumerate(result.blocks):
+        if index:
+            print("")
+        print(_format_block(block))
+    return 0
+
+
+def _format_answer(answer: Answer, *, show_trace: bool = False) -> str:
+    lines = [answer.answer]
+    if answer.citations:
+        lines.append("")
+        lines.append("citations: " + ", ".join(citation.uid for citation in answer.citations))
+    if answer.session_id:
+        lines.append(f"session: {answer.session_id}")
+    verification = answer.verification
+    if verification.passed:
+        lines.append("verification: passed")
+    else:
+        lines.append("verification: FAILED")
+        for failure in verification.hard_failures:
+            detail = f" ({failure.detail})" if failure.detail else ""
+            lines.append(f"  - {failure.code}: {failure.message}{detail}")
+    for warning in answer.warnings:
+        lines.append(f"warning: {warning}")
+    if show_trace:
+        lines.append("")
+        lines.append("trace:")
+        lines.append(json.dumps(answer.trace, ensure_ascii=False, indent=2))
+    return "\n".join(lines)
+
+
+async def run_ask_command(
+    args: argparse.Namespace,
+    settings: Settings,
+    storage: Storage,
+    *,
+    llm: LLMClient | None = None,
+    embeddings: EmbeddingsClient | None = None,
+) -> int:
+    """Execute the ``ask`` subcommand against injected settings/storage."""
+    agent = ServingAgent(storage, settings=settings, llm=llm, embeddings=embeddings)
+    try:
+        answer = await agent.ask(
+            args.question,
+            top_k=args.top_k,
+            statute_code=getattr(args, "statute", None),
+            session_id=args.session_id,
+        )
+    except (LLMError, ValueError) as exc:
+        print(f"virtual-ca ask: error: {exc}", file=sys.stderr)
+        return 2
+    finally:
+        await agent.close()
+    if getattr(args, "json", False):
+        print(answer.model_dump_json(indent=2))
+        return 0
+    print(_format_answer(answer, show_trace=getattr(args, "show_trace", False)))
+    return 0
+
+
+# ---------------------------------------------------------------------- chat
+
+
+async def run_chat_command(
+    args: argparse.Namespace,
+    settings: Settings,
+    storage: Storage,
+    *,
+    llm: LLMClient | None = None,
+    embeddings: EmbeddingsClient | None = None,
+    input_fn: Callable[[str], str] | None = None,
+    output_fn: Callable[[str], None] | None = None,
+) -> int:
+    """Execute the interactive ``chat`` subcommand (persistent STM session)."""
+    read = input_fn if input_fn is not None else input
+    write = output_fn if output_fn is not None else print
+    stm = STMService(storage.sessions, settings)
+    base_session_id = getattr(args, "session_id", None) or "default"
+    if getattr(args, "reset_session", False):
+        removed = storage.sessions.delete(base_session_id)
+        write(f"session {base_session_id} reset" if removed else f"session {base_session_id} empty")
+    if getattr(args, "new_session", False):
+        session_id = stm.new_session_id()
+        write(f"session: {session_id}")
+    else:
+        session_id = base_session_id
+    write(f"chatting in session {session_id} (type 'exit' to quit)")
+
+    agent = ServingAgent(storage, settings=settings, llm=llm, embeddings=embeddings)
+    try:
+        while True:
+            try:
+                line = read("you> ")
+            except (EOFError, KeyboardInterrupt):
+                break
+            question = line.strip()
+            if not question:
+                continue
+            if question.lower() in {"exit", "quit", ":q", "/exit", "/quit"}:
+                break
+            if question.lower() in {"reset", "/reset"}:
+                storage.sessions.delete(session_id)
+                write("session reset")
+                continue
+            try:
+                answer = await agent.ask(question, session_id=session_id)
+            except (LLMError, ValueError) as exc:
+                write(f"error: {exc}")
+                continue
+            write(_format_answer(answer))
+    finally:
+        await agent.close()
+    return 0
+
+
+# --------------------------------------------------------------------- stats
+
+
+def run_stats_command(
+    args: argparse.Namespace,
+    storage: Storage,
+    *,
+    out: TextIO | None = None,
+) -> int:
+    """Execute the ``stats`` subcommand."""
+    stream = out if out is not None else sys.stdout
+    stats = collect_stats(storage)
+    if getattr(args, "json", False):
+        stream.write(json.dumps(stats, ensure_ascii=False, indent=2) + "\n")
+        return 0
+    for key, value in stats_summary(stats):
+        stream.write(f"{key}: {value}\n")
     return 0
 
 

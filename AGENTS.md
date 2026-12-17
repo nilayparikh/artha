@@ -141,10 +141,55 @@ only network dependency.
   green (2 live-skipped), reference-bundle deterministic regression unchanged, plus auto
   dry-run limited (233 tables in 24 batches, 3 sections); ruff/format/mypy-strict clean;
   coverage 92%.
-- **Next up: Phase 5 (Lean Serving + STM, MVP)** — deterministic citation extraction, RRF +
-  soft applicability boost, graph traversal + 1-hop expansion, small-to-big hydration, authority
-  context assembly, STM sessions, 4 tools, Serving Agent bounded loop, deterministic verifier +
-  conditional repair, `session_updater_v1`, CLI `query`/`ask`/`chat`/`stats`; golden eval.
+- **Phase 5 — Lean Serving + STM (MVP): complete.** `prompts/serving.py` registers the 3
+  serving prompts (`serving_agent_system_v1`, `session_updater_v1`, `answer_repair_v1`;
+  **6 prompts total**) + `serving_prompts_version()`; `serving/analyzer.py` deterministic
+  citation extraction (sections incl. sub-section/clause refs, rules, forms, schedules,
+  AY/TY/FY years, Finance Acts, circulars/notifications, Act mentions, working-memory ordinal
+  provisos); `serving/rrf.py` RRF (k=60) + multiplicative soft applicability boost (category
+  0.15, regime 0.10, AY 0.05; hard filters stay deterministic-only, nothing dropped);
+  `serving/context.py` authority tiers/ordering (current Act → prior Act → rules → forms →
+  circulars → schedules → memory), stub blocks (`has_full_text=false`), provenance rendering
+  with untrusted-data delimiters, context char budget; `serving/retrieval.py` `RetrievalEngine`
+  (vector + FTS5 with deterministic hard filters + embedding-failure degradation to FTS,
+  citation seeds incl. mapping-aware current/prior dual seeds + working-memory seeds, 1-hop
+  graph expansion of top hits with mapping stubs/rules/forms/xrefs/children/notes, Small-to-Big
+  hydration of every child hit via graph `CONTAINS` to parent section/sub-section + sibling
+  provisos/explanations/sub-sections, bidirectional deterministic `resolve_mapping` with
+  direct/split/merged/new/omitted statuses + `has_full_text`, `section_neighborhood` category
+  filtering, trace with `seed/hybrid/expanded/hydrated/final/ranked_uids`); `serving/stm.py`
+  `STMService` (sessions + TTL/reset/persistence, controlled profile slot vocab/normalization,
+  override history, regex fallback, evidence/confidence-gated updater validation, extras,
+  working memory active UIDs/section/mapping/last_provisos/recent_topic, rolling summary
+  trigger + buffer trimming + deterministic fallback, prompt context formatting);
+  `serving/tools.py` 4 strict OpenAI tool schemas + Pydantic arg validation (`resolve_mapping`,
+  `get_section_neighborhood`, `hybrid_search` deterministic filters only, `get_chunk`), compact
+  block payloads always carrying `has_full_text`; `serving/verifier.py` deterministic gate
+  (strict `[uid]`, union-based plain-text mention check over context UIDs + 1-hop graph
+  neighbors incl. stubs + verbatim context text, mapping status for split/merged/omitted, stub
+  disclosure, groundedness/refusal, no reasoning leakage, soft regime/AY/prior-only warnings);
+  `serving/agent.py` `ServingAgent` (`query` context-only no LLM; `ask` deterministic seed →
+  bounded tool loop ≤ `SERVING_MAX_TOOL_CALLS` → verification → single `answer_repair_v1` only
+  on hard failure → post-turn working-memory update + single `session_updater_v1` with regex
+  fallback; 1-2 hot-path LLM calls typical; `Answer.trace`/`stm_delta` fields added to
+  `models.py`); `app.py` `VirtualCA` facade (`.learn/.query/.ask/.session/.stats/.close`,
+  `collect_stats`); `cli.py` `query`/`ask` (+ `--show-trace`)/`chat` (`--session-id`,
+  `--new-session`, `--reset-session`)/`stats` + existing `learn`/`review`; local adapter helpers
+  `SQLiteFTSStore.entity_type_counts` / `NetworkXGraphStore.label_counts`.
+- **Phase 5 verification:** **365 passed, 2 live-skipped**, ruff/format/mypy-strict clean,
+  coverage **90%**; new offline serving suites cover analyzer/RRF/soft boost/context authority/
+  retrieval/hydration/expansion/mapping/neighborhood/tools/STM/verifier/agent (hot-path call
+  counts, tool continuation, repair-once, mapping + stub disclosure, multi-turn profile +
+  "second proviso", rolling summary, updater fallback, session isolation/TTL, LLM-disabled)/
+  CLI/`VirtualCA` facade; initial golden eval in `tests/eval/` (31 cases, 5 categories) gate
+  **Hit@8 = 1.00, MRR = 0.88** ≥ 0.90. Live barsana verification on a temp KB: committed 25
+  chunks with real 2,560-dim embeddings; turn 1 passed verification with 2 hot-path calls
+  (tool `get_section_neighborhood` + answer, 0 repairs) and extracted profile slots; turn 2
+  ("second proviso") passed with 1 LLM call, no tools, via STM working memory; session persisted
+  4 turns with profile Individual and `last_provisos` populated.
+- **Next up: Phase 6 (Evaluation, Hardening & Live Integration)** — expand golden eval metrics
+  (answer citation resolution/unsupported claims/mapping flags/stub disclosure/STM accuracy),
+  tuning, `structure_repair_v1` only if eval requires, `scripts/integration_check.py`, docs.
 - `.env` exists locally (git-ignored) and holds the gateway key (`EMBEDDING_API_KEY`).
 - Barsana probes (live): `POST /gomodel/v1/chat/completions` with `qwen3.8-flash-next` works (200;
   returns `content` + `reasoning_content`; JSON mode works); `/gomodel/v1/models` lists it with
@@ -202,36 +247,40 @@ virtual-ca/
 │   ├── py.typed
 │   ├── cli.py               # learn <bundle> [--statute] [--llm off|auto|full] [--force]
 │   │                        # [--dry-run] [--limit-sections N] [--report PATH];
-│   │                        # review [--json]; version (Phase 4 ✅; query/ask/chat Phase 5)
+│   │                        # query/ask/chat/stats; review [--json]; version (Phase 5 ✅)
+│   ├── app.py               # VirtualCA facade (.learn/.query/.ask/.session/.stats) (Phase 5 ✅)
 │   ├── config.py            # pydantic-settings, all v3.2 envs (Phase 1 ✅; v3.2 local-only)
 │   ├── models.py            # SourceDocument/Table, Chunk, Graph, Applicability, MemoryNote,
-│   │                        # Query/Answer/Verification, STM, registry/ledger (Phase 1 ✅)
+│   │                        # Query/Answer/Verification, STM, registry/ledger (Phase 1/5 ✅)
 │   ├── clients/             # embeddings.py, llm.py + _http.py retry helper (Phase 2 ✅)
 │   ├── prompts/             # registry.py (versioned templates + SHA-256 hashes),
-│   │                        # learning.py (3 learning prompts) (Phase 4 ✅; serving Phase 5)
+│   │                        # learning.py (3 learning prompts) (Phase 4 ✅),
+│   │                        # serving.py (3 serving prompts; 6 total) (Phase 5 ✅)
 │   ├── documents/           # loader.py, formats.py, furniture.py, tables.py,
 │   │                        # segmentation.py (Phase 2 ✅); normalize.py (UID scheme),
 │   │                        # mapping_tables.py (row state machine, column roles) (Phase 3 ✅)
 │   ├── learning/            # agent.py, extractors.py, chunks.py, committer.py (Phase 3 ✅);
 │   │                        # proposals.py, enrichment.py, validator.py (Phase 4 ✅)
-│   ├── serving/             # analyzer, rrf, retrieval, stm, tools, verifier, (Phase 5)
-│   │                        # agent, context
+│   ├── serving/             # analyzer.py, rrf.py, retrieval.py, stm.py, tools.py,
+│   │                        # verifier.py, context.py, agent.py (Phase 5 ✅)
 │   └── storage/             # protocols.py, factory.py (Phase 1 ✅; local-only in v3.2)
 │       └── local/           # chroma.py, networkx.py (atomic graph.json), sqlite_db.py, fts.py,
-│                            # registry.py, ledger.py, llm_cache.py, sessions.py (Phase 1 ✅)
+│                            # registry.py, ledger.py, llm_cache.py, sessions.py (Phase 1/5 ✅)
 └── tests/
     ├── contracts/           # backend-agnostic contract suites (Phase 1 ✅)
     ├── unit/                # offline tests: config, models, prompts, storage contracts/
     │                        # persistence/factory, clients (MockTransport), documents (loader/
     │                        # formats/furniture/tables/normalize/mapping-tables/segmentation),
     │                        # learning (extractors/validator/proposal gates/agent/enrichment/
-    │                        # helpers), cli (learn/review)
+    │                        # helpers), serving (analyzer/rrf/context/retrieval/tools/stm/
+    │                        # verifier/agent/cli/app), cli (learn/review)
     ├── integration/         # env-gated live smoke (VIRTUAL_CA_LIVE=1) + skipped-if-absent
     │                        # reference-bundle regression (Phase 2 loads + Phase 3 learn +
     │                        # Phase 4 auto dry-run limited)
     ├── fixtures/            # tracked synthetic Docling/wrapped/Markdown fixtures + metadata.json
     │                        # + mapping-glitch and hierarchy fixtures (Phase 3)
-    └── eval/                # golden queries + expected citations/mappings (Phase 6)
+    └── eval/                # initial golden retrieval eval (31 cases, Hit@8 gate) (Phase 5);
+                             # expanded answer/multi-turn metrics (Phase 6)
 ```
 
 ## Configuration rules
@@ -751,6 +800,40 @@ by Finance Act, 2026; Act 30 of 2025; in force 1-Apr-2026). Git-ignored; 253.9 M
     real 910-page bundle. Live barsana checks passed (hierarchy fixture auto dry-run + committed
     vectors + unchanged skip; synthetic table doc: 2 classified, 5 facts, 4 links, 9 notes,
     0 rejects). `ruff`, format, `mypy` strict clean; **301 passed, 2 skipped**; coverage 92%.
+- **2026-12-17 — Phase 5: Lean Serving + STM (MVP) complete**
+  - `prompts/serving.py`: 3 serving prompts (6 prompt total) + `serving_prompts_version()`.
+  - `serving/analyzer.py`: deterministic citation extraction (sections incl. subsections/clauses,
+    rules, forms, schedules, AY/TY/FY, Finance Acts, circulars/notifications, Act references,
+    working-memory ordinal provisos).
+  - `serving/rrf.py`: RRF k=60 + multiplicative soft applicability boost (category/regime/AY);
+    nothing hard-filtered on LLM-derived metadata.
+  - `serving/context.py`: authority tier classification + assembly (authority order primary,
+    relevance within tier, char budget), provenance rendering with untrusted delimiters, stub
+    blocks (`has_full_text=false`).
+  - `serving/retrieval.py`: `RetrievalEngine` hybrid vector+FTS with deterministic hard filters
+    + embedding-failure degradation; citation/working-memory seeds; 1-hop expansion (mapping
+    stubs, rules, forms, xrefs, memory notes, children); Small-to-Big hydration (child hits →
+    parent + siblings via graph `CONTAINS`); bidirectional `resolve_mapping`; category-filtered
+    `section_neighborhood`; trace incl. `ranked_uids`.
+  - `serving/stm.py`: `STMService` sessions/TTL/reset, profile slots + controlled vocabulary +
+    override history + regex fallback, evidence/confidence-gated updater validation, working
+    memory (active UIDs/section/mapping/last_provisos/recent_topic), rolling summary trigger +
+    deterministic fallback + buffer trimming, context formatting.
+  - `serving/tools.py`: 4 strict tool schemas + Pydantic arg validation; compact block payloads
+    always expose `has_full_text`; errors returned as payloads.
+  - `serving/verifier.py`: strict `[uid]`, union-based plain-text mention verification, mapping
+    flag (split/merged/omitted), stub disclosure, groundedness/refusal, no reasoning leakage,
+    soft regime/AY/prior-law-only warnings.
+  - `serving/agent.py`: `ServingAgent.query` (context-only, no LLM) + `ask` (bounded tool loop,
+    single repair only on hard failure, post-turn single `session_updater_v1` + regex fallback,
+    working-memory update, persist session); `models.Answer` gained `trace`/`stm_delta`.
+  - `app.py`: `VirtualCA` facade; `cli.py`: `query`/`ask`/`chat`/`stats`; adapter helpers
+    `entity_type_counts`/`label_counts`.
+  - Tests: +64 (365 total, 2 live-skipped) — analyzer/rrf/context/retrieval/tools/stm/verifier/
+    agent/cli/app + eval; coverage 90%. Golden eval `tests/eval/` 31 cases over 5 categories:
+    **Hit@8 1.00, MRR 0.88** (gate ≥ 0.90). Live barsana check: 25 real embeddings, turn 1
+    verified with 2 hot-path calls (tool + answer, 0 repairs), turn 2 second-proviso answered
+    with 1 call via STM working memory, profile/turns/last_provisos persisted.
 
 ## Phase checklist
 
@@ -761,5 +844,5 @@ by Finance Act, 2026; Act 30 of 2025; in force 1-Apr-2026). Git-ignored; 253.9 M
 - [x] **Phase 2** — Clients (embeddings + LLM: retry/cache/JSON/tools) + offline smart bundle loader + table pre-parser + baseline segmenter + fixtures/tests
 - [x] **Phase 3** — Deterministic Learning core: table state machine, UID normalization, hierarchy segmentation (provisos/explanations), extractors (`MAPS_FROM`, xrefs, rules/forms, amendments, stubs), ledger, `learn --llm off`
 - [x] **Phase 4** — Lean Learning Agent (3 prompts) + validation gate + contextual embeddings + LTM commit + `learn` CLI (auto/off/full, dry-run, budget)
-- [ ] **Phase 5 — MVP** — Lean Serving + STM: deterministic prep, RRF + soft boost + 1-hop expansion + small-to-big hydration, tools, Serving Agent, deterministic verifier + conditional repair, `session_updater_v1`, CLI `query`/`ask`/`chat`/`stats`; golden eval Hit@8 ≥ 0.90 gate
+- [x] **Phase 5 — MVP** — Lean Serving + STM: deterministic prep, RRF + soft boost + 1-hop expansion + small-to-big hydration, tools, Serving Agent, deterministic verifier + conditional repair, `session_updater_v1`, CLI `query`/`ask`/`chat`/`stats`; golden eval Hit@8 ≥ 0.90 gate
 - [ ] **Phase 6** — Evaluation, hardening & live integration (golden eval metrics, tuning, `structure_repair_v1` only if needed, `scripts/integration_check.py`)

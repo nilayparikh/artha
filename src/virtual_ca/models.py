@@ -579,7 +579,12 @@ class VerificationReport(_Model):
 
 
 class Answer(_Model):
-    """Grounded answer with citations, verification report and usage counters."""
+    """Grounded answer with citations, verification report and usage counters.
+
+    ``trace`` carries optional execution details (retrieval seed, tool calls,
+    verification/repair stages) surfaced by ``--show-trace``. ``stm_delta``
+    summarizes the Short-Term Memory updates applied after the turn.
+    """
 
     question: str
     answer: str
@@ -589,6 +594,8 @@ class Answer(_Model):
     llm_calls: int = Field(default=0, ge=0)
     warnings: list[str] = Field(default_factory=list)
     session_id: str | None = None
+    trace: dict[str, Any] = Field(default_factory=dict)
+    stm_delta: dict[str, Any] = Field(default_factory=dict)
 
 
 # ---------------------------------------------------------------------------

@@ -268,6 +268,15 @@ class NetworkXGraphStore:
                 "edges": int(self._graph.number_of_edges()),
             }
 
+    def label_counts(self) -> dict[str, int]:
+        """Count graph nodes per whitelisted label (stats/reporting helper)."""
+        counts: dict[str, int] = {}
+        with self._lock:
+            for _, attrs in self._graph.nodes(data=True):
+                label = str(attrs.get("label", "unknown"))
+                counts[label] = counts.get(label, 0) + 1
+        return counts
+
     def clear(self) -> None:
         with self._lock:
             self._graph = nx.MultiDiGraph()

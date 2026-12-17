@@ -494,10 +494,10 @@ Library: `VirtualCA(config)` → `.learn()`, `.query()`, `.ask()`, `.session()`;
 - **Phase 4 — Lean Learning Agent + LTM Commit (≈2–3d) ✅:** `table_classifier_v1`,
   `table_facts_v1`, unified `section_enricher_v1`; validator; contextual embeddings + commit;
   review queue; `learn` CLI modes/budget.
-- **Phase 5 — Lean Serving + STM (≈2–3d) — MVP:** retrieval (RRF + soft boost + expansion +
+- **Phase 5 — Lean Serving + STM (≈2–3d) — MVP ✅:** retrieval (RRF + soft boost + expansion +
   small-to-big hydration + authority context), STM sessions, tools, Serving Agent hot path,
   deterministic verifier + conditional repair, `session_updater_v1`, CLI `query`/`ask`/`chat`/
-  `stats`. Gate: golden eval Hit@8 ≥ 0.90.
+  `stats`; initial golden eval Hit@8 = 1.00 (gate ≥ 0.90).
 - **Phase 6 — Evaluation, Hardening & Live Integration (≈1–2d):** golden eval runner, tuning,
   `structure_repair_v1` only if needed, live integration script, docs.
 

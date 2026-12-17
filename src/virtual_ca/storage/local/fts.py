@@ -181,6 +181,14 @@ class SQLiteFTSStore:
             row = conn.execute("SELECT COUNT(*) AS n FROM chunks").fetchone()
         return int(row["n"])
 
+    def entity_type_counts(self) -> dict[str, int]:
+        """Count canonical chunks per ``entity_type`` (stats/reporting helper)."""
+        with self._db.read() as conn:
+            rows = conn.execute(
+                "SELECT entity_type, COUNT(*) AS n FROM chunks GROUP BY entity_type"
+            ).fetchall()
+        return {str(row["entity_type"]): int(row["n"]) for row in rows}
+
     def clear(self) -> None:
         with self._db.transaction() as conn:
             conn.execute("DELETE FROM chunks_fts")

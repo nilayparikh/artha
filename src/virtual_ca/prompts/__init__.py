@@ -7,7 +7,7 @@ prompts (``serving_agent_system_v1``, ``session_updater_v1``,
 
 from __future__ import annotations
 
-from virtual_ca.prompts import learning
+from virtual_ca.prompts import learning, serving
 from virtual_ca.prompts.registry import (
     PromptTemplate,
     get_prompt,
@@ -23,6 +23,11 @@ def learning_prompts_version() -> str:
     return registry_version(learning.LEARNING_PROMPT_NAMES)
 
 
+def serving_prompts_version() -> str:
+    """Short stable version hash over the three serving prompts."""
+    return registry_version(serving.SERVING_PROMPT_NAMES)
+
+
 __all__ = [
     "PromptTemplate",
     "get_prompt",
@@ -32,4 +37,6 @@ __all__ = [
     "prompt_hash",
     "register_prompt",
     "registry_version",
+    "serving",
+    "serving_prompts_version",
 ]

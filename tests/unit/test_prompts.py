@@ -13,6 +13,8 @@ from virtual_ca.prompts import (
     prompt_hash,
     register_prompt,
     registry_version,
+    serving,
+    serving_prompts_version,
 )
 
 
@@ -34,13 +36,38 @@ def test_learning_prompts_registered_and_versioned() -> None:
     assert len(hashes) == 3
 
 
+def test_serving_prompts_registered_and_six_total() -> None:
+    assert set(serving.SERVING_PROMPT_NAMES) == {
+        "serving_agent_system_v1",
+        "session_updater_v1",
+        "answer_repair_v1",
+    }
+    names = list_prompts()
+    for name in serving.SERVING_PROMPT_NAMES:
+        assert name in names
+        prompt = get_prompt(name)
+        assert prompt.version == name
+        assert len(prompt.hash) == 64
+        assert prompt.system.strip()
+    hashes = {prompt_hash(name) for name in serving.SERVING_PROMPT_NAMES}
+    assert len(hashes) == 3
+    # Six prompts total (3 learning + 3 serving) plus any ad-hoc unit test prompts.
+    core = set(learning.LEARNING_PROMPT_NAMES) | set(serving.SERVING_PROMPT_NAMES)
+    assert len(core) == 6
+    assert core.issubset(names)
+
+
 def test_learning_prompts_version_is_stable_and_scoped() -> None:
     first = learning_prompts_version()
     second = learning_prompts_version()
     assert first == second
     assert len(first) == 16
     assert first == registry_version(learning.LEARNING_PROMPT_NAMES)
-    assert len(list_prompts()) >= 3
+    assert len(list_prompts()) >= 6
+    serving_version = serving_prompts_version()
+    assert len(serving_version) == 16
+    assert serving_version == registry_version(serving.SERVING_PROMPT_NAMES)
+    assert serving_version != first
 
 
 def test_prompt_hash_changes_with_content() -> None:

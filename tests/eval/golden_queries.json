@@ -1,0 +1,201 @@
+{
+  "version": 1,
+  "description": "Initial golden retrieval set for the offline synthetic evaluation KB (Phase 5).",
+  "cases": [
+    {
+      "id": "direct-01",
+      "category": "direct_lookup",
+      "question": "What does section 10 say about exempt agricultural income?",
+      "expected_uids": ["ITA_2025:SEC:10", "ITA_2025:MEM:SEC-10-summary"]
+    },
+    {
+      "id": "direct-02",
+      "category": "direct_lookup",
+      "question": "Deduction under section 15 claimed in the prescribed form",
+      "expected_uids": ["ITA_2025:SEC:15", "ITA_2025:SUB:15-2", "ITA_2025:MEM:SEC-15-summary"]
+    },
+    {
+      "id": "direct-03",
+      "category": "direct_lookup",
+      "question": "What is the consequence under the second proviso to section 15?",
+      "expected_uids": ["ITA_2025:PROV:15-2"]
+    },
+    {
+      "id": "direct-04",
+      "category": "direct_lookup",
+      "question": "Who is allowed the special deduction under section 20?",
+      "expected_uids": ["ITA_2025:SEC:20", "ITA_2025:SUB:20-1"]
+    },
+    {
+      "id": "direct-05",
+      "category": "direct_lookup",
+      "question": "Which section applies the audit report in Form 3CD?",
+      "expected_uids": ["ITA_2025:SEC:20", "ITR_2026:FORM:3CD"]
+    },
+    {
+      "id": "direct-06",
+      "category": "direct_lookup",
+      "question": "What is the consolidated provision A for capital expenditure?",
+      "expected_uids": ["ITA_2025:SEC:25", "ITA_2025:SUB:25-1"]
+    },
+    {
+      "id": "direct-07",
+      "category": "direct_lookup",
+      "question": "Consolidated provision B for a company capital expenditure",
+      "expected_uids": ["ITA_2025:SEC:26", "ITA_2025:SUB:26-1"]
+    },
+    {
+      "id": "direct-08",
+      "category": "direct_lookup",
+      "question": "New levy on specified transactions carried out by a Company",
+      "expected_uids": ["ITA_2025:SEC:30", "ITA_2025:SUB:30-1"]
+    },
+    {
+      "id": "direct-09",
+      "category": "direct_lookup",
+      "question": "Explain the Explanation to section 15 defining assessee",
+      "expected_uids": ["ITA_2025:EXPL:15-1", "ITA_2025:SEC:15"]
+    },
+    {
+      "id": "direct-10",
+      "category": "direct_lookup",
+      "question": "What does the first proviso to section 10 limit?",
+      "expected_uids": ["ITA_2025:PROV:10-1"]
+    },
+    {
+      "id": "mapping-01",
+      "category": "mapping",
+      "question": "How does section 20 of the 2025 Act map to the 1961 Act?",
+      "expected_uids": ["ITA_2025:SEC:20", "ITA_1961:SEC:20", "ITA_1961:SEC:21"]
+    },
+    {
+      "id": "mapping-02",
+      "category": "mapping",
+      "question": "What is the mapping for section 25 under the 1961 Act?",
+      "expected_uids": ["ITA_2025:SEC:25", "ITA_1961:SEC:44"]
+    },
+    {
+      "id": "mapping-03",
+      "category": "mapping",
+      "question": "How does section 44 of the 1961 Act map to the 2025 Act?",
+      "expected_uids": ["ITA_2025:SEC:25", "ITA_2025:SEC:26", "ITA_1961:SEC:44"]
+    },
+    {
+      "id": "mapping-04",
+      "category": "mapping",
+      "question": "Is section 30 a new provision or mapped to the 1961 Act?",
+      "expected_uids": ["ITA_2025:SEC:30"]
+    },
+    {
+      "id": "mapping-05",
+      "category": "mapping",
+      "question": "Direct mapping of section 10 to the 1961 Act",
+      "expected_uids": ["ITA_2025:SEC:10", "ITA_1961:SEC:10"]
+    },
+    {
+      "id": "mapping-06",
+      "category": "mapping",
+      "question": "Section 15 parallel section in the Income-tax Act, 1961",
+      "expected_uids": ["ITA_2025:SEC:15", "ITA_1961:SEC:15"]
+    },
+    {
+      "id": "mapping-07",
+      "category": "mapping",
+      "question": "Section 21 of the 1961 Act corresponds to which 2025 section?",
+      "expected_uids": ["ITA_2025:SEC:20", "ITA_1961:SEC:21"]
+    },
+    {
+      "id": "mapping-08",
+      "category": "mapping",
+      "question": "Mapping of section 26 to old section 44",
+      "expected_uids": ["ITA_2025:SEC:26", "ITA_1961:SEC:44"]
+    },
+    {
+      "id": "rules-forms-01",
+      "category": "rules_forms",
+      "question": "Which rule is prescribed under section 15?",
+      "expected_uids": ["ITA_2025:SEC:15", "ITR_2026:RULE:163"]
+    },
+    {
+      "id": "rules-forms-02",
+      "category": "rules_forms",
+      "question": "Audit report Form 3CD under section 20",
+      "expected_uids": ["ITA_2025:SEC:20", "ITR_2026:FORM:3CD"]
+    },
+    {
+      "id": "rules-forms-03",
+      "category": "rules_forms",
+      "question": "Form 3CD is prescribed by which rule?",
+      "expected_uids": ["ITR_2026:FORM:3CD", "ITR_2026:RULE:163"]
+    },
+    {
+      "id": "rules-forms-04",
+      "category": "rules_forms",
+      "question": "Rule 163 Income Tax Rules 2026",
+      "expected_uids": ["ITR_2026:RULE:163"]
+    },
+    {
+      "id": "rules-forms-05",
+      "category": "rules_forms",
+      "question": "Form 3CD",
+      "expected_uids": ["ITR_2026:FORM:3CD", "ITA_2025:SEC:20"]
+    },
+    {
+      "id": "notes-01",
+      "category": "notes_applicability",
+      "question": "Summary of exemptions for Individuals and HUFs under section 10",
+      "expected_uids": ["ITA_2025:MEM:SEC-10-summary", "ITA_2025:SEC:10"]
+    },
+    {
+      "id": "notes-02",
+      "category": "notes_applicability",
+      "question": "Is the section 10 exemption available under the new regime for AY 2026-27?",
+      "expected_uids": [
+        "ITA_2025:MEM:SEC-10-summary",
+        "ITA_2025:SEC:10",
+        "ITA_2025:MEM:TBL-0001-fact-01"
+      ]
+    },
+    {
+      "id": "notes-03",
+      "category": "notes_applicability",
+      "question": "Companies under the new regime tax rate 25% AY 2026-27",
+      "expected_uids": ["ITA_2025:MEM:TBL-0002-fact-01", "ITA_2025:SEC:30"]
+    },
+    {
+      "id": "notes-04",
+      "category": "notes_applicability",
+      "question": "Summary of section 15 deduction under the new regime",
+      "expected_uids": ["ITA_2025:MEM:SEC-15-summary", "ITA_2025:SEC:15"]
+    },
+    {
+      "id": "notes-05",
+      "category": "notes_applicability",
+      "question": "Capital expenditure concept for firms",
+      "expected_uids": [
+        "ITA_2025:SEC:25",
+        "ITA_2025:SUB:25-1",
+        "ITA_2025:SUB:25-2",
+        "ITA_2025:SUB:26-1"
+      ]
+    },
+    {
+      "id": "notes-06",
+      "category": "notes_applicability",
+      "question": "Table fact agricultural exemption limit Individual",
+      "expected_uids": ["ITA_2025:MEM:TBL-0001-fact-01", "ITA_2025:SEC:10"]
+    },
+    {
+      "id": "concept-01",
+      "category": "conceptual",
+      "question": "An Individual wants agricultural income exemption from total income",
+      "expected_uids": ["ITA_2025:SEC:10", "ITA_2025:MEM:SEC-10-summary", "ITA_2025:PROV:10-1"]
+    },
+    {
+      "id": "concept-02",
+      "category": "conceptual",
+      "question": "A Company wants a special deduction and must file an audit report",
+      "expected_uids": ["ITA_2025:SEC:20", "ITA_2025:SUB:20-1", "ITA_2025:SUB:20-2"]
+    }
+  ]
+}

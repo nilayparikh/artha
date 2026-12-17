@@ -665,7 +665,7 @@ contextual embedding batches + LTM commit (graph/FTS/Chroma, reconciliation, rep
 **Accept:** full LTM built for `income-tax-act-2025-india`; all proposals validated/audited; unchanged
 re-run 0 LLM calls; memory notes (`summary`, `mapping_explanation`, `table_fact`) retrievable.
 
-### Phase 5 — Lean Serving + STM (≈2–3 days) — **MVP milestone**
+### Phase 5 — Lean Serving + STM (≈2–3 days) — **MVP milestone** ✅ (done)
 
 Deterministic citation extraction; RRF + applicability soft boost; graph traversal + 1-hop expansion;
 small-to-big hydration; authority context assembly; STM (`SQLiteSessionStore`, profile/working memory/
