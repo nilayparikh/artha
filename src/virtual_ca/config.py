@@ -16,7 +16,6 @@ from urllib.parse import urlsplit, urlunsplit
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-_STORAGE_BACKENDS = ("local", "postgres")
 _LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 _MULTI_SLASH = re.compile(r"/{2,}")
 
@@ -54,8 +53,7 @@ class Settings(BaseSettings):
         case_sensitive=False,
     )
 
-    # --- Storage ---
-    storage_backend: Literal["local", "postgres"] = "local"
+    # --- Storage (all-local embedded: Chroma + NetworkX + SQLite) ---
     local_kb_dir: Path = Path("./.local_kb")
     documents_dir: Path = Path("./data/examples")
 
@@ -106,11 +104,6 @@ class Settings(BaseSettings):
     context_max_chars: int = Field(default=24000, gt=0)
     serving_max_tool_calls: int = Field(default=4, ge=0)
 
-    # --- Postgres + Apache AGE + pgvector (only when STORAGE_BACKEND=postgres) ---
-    database_url: SecretStr | None = None
-    postgres_pool_min_size: int = Field(default=1, ge=1)
-    postgres_pool_max_size: int = Field(default=10, ge=1)
-
     # --- Logging ---
     log_level: str = "INFO"
 
@@ -129,12 +122,6 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _validate_cross_field_rules(self) -> Settings:
-        if self.storage_backend == "postgres" and (
-            self.database_url is None or not self.database_url.get_secret_value().strip()
-        ):
-            raise ValueError("DATABASE_URL is required when STORAGE_BACKEND=postgres")
-        if self.postgres_pool_max_size < self.postgres_pool_min_size:
-            raise ValueError("POSTGRES_POOL_MAX_SIZE must be >= POSTGRES_POOL_MIN_SIZE")
         if self.stm_summary_trigger < self.stm_max_turns:
             raise ValueError("STM_SUMMARY_TRIGGER must be >= STM_MAX_TURNS")
         return self
@@ -151,14 +138,6 @@ class Settings(BaseSettings):
         """LLM key: explicit ``LLM_API_KEY`` override, else ``EMBEDDING_API_KEY``."""
         override = self.llm_api_key.get_secret_value().strip()
         return override or self.embedding_api_key_value
-
-    @property
-    def database_url_value(self) -> str | None:
-        """Database DSN (never log this value)."""
-        if self.database_url is None:
-            return None
-        value = self.database_url.get_secret_value().strip()
-        return value or None
 
     @property
     def chroma_dir(self) -> Path:

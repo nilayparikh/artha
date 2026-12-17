@@ -44,10 +44,6 @@ data/examples/*
 data/processed/
 data/output/
 
-# Docker data volumes
-pgdata/
-docker/volumes/
-
 # Logs
 *.log
 logs/

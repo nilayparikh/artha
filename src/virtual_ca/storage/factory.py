@@ -87,13 +87,12 @@ def create_local_storage(
 
 
 def create_storage(settings: Settings) -> Storage:
-    """Build storage for the configured backend.
+    """Build the all-local embedded storage stack from settings.
 
-    Raises:
-        NotImplementedError: when ``STORAGE_BACKEND=postgres`` (Phase 7).
+    Storage is always in-process: ChromaDB (vectors), NetworkX (``graph.json``),
+    SQLite FTS5/metadata/ledger/cache (``fts.db``) and SQLite sessions (``sessions.db``).
+    No database server, Docker, or separate serving process is involved.
     """
-    if settings.storage_backend == "postgres":
-        raise NotImplementedError("STORAGE_BACKEND=postgres is implemented in Phase 7")
     settings.local_kb_dir.mkdir(parents=True, exist_ok=True)
     return create_local_storage(
         settings.local_kb_dir,

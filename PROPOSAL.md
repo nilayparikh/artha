@@ -1,6 +1,6 @@
-# Virtual CA — End-to-End Proposal: Offline Dual-Loop Agentic GraphRAG (v3.1)
+# Virtual CA — End-to-End Proposal: Offline Dual-Loop Agentic GraphRAG (v3.2)
 
-**Status:** Approved-direction implementation blueprint (supersedes `PRAPOSAL.md`; folded into `ARCHITECTURE.md` v3.1)
+**Status:** Approved-direction implementation blueprint (supersedes `PRAPOSAL.md`; folded into `ARCHITECTURE.md` v3.2)
 **Date:** 2026-12-17
 **Target:** Offline **Learning Agent** (documents → Long-Term Memory) + interactive **Serving Agent** (Long-Term Memory + session Short-Term Memory → grounded answers)
 
@@ -54,7 +54,9 @@ The v3 draft was reviewed and six concrete flaws were fixed before coding:
 | 5 | **False-positive verification failures:** requiring every plain-text section mention to be a retrieved chunk breaks on self-referential statutory text and stubs | Strict `[uid]` validation against retrieved/hydrated/1-hop expanded context blocks; plain-text statutory mentions validated against the **union of retrieved UIDs, 1-hop graph nodes (including stubs), and identifiers/numbers appearing verbatim in retrieved context text**. |
 | 6 | **Stub blindness:** un-ingested prior laws (`ITA_1961`, `ITR_2026`) exist only as stubs; model could fill them from pretraining | Tools and context expose **`has_full_text: false`** on stubs; `serving_agent_system_v1` is instructed to state *"Mapped from 1961 Act Section X (full 1961 statutory text not yet loaded in KB)"* rather than inventing prior-law content. |
 
-**Delivery order change:** build an **MVP vertical slice first** — Phases 1 → 2 → 3 → lean 4 → lean 5 — getting `learn --llm auto` + `chat` working end-to-end on `ITA_2025` in ~8–10 days. **Defer Postgres/AGE and `structure_repair_v1`** until the local golden eval set reaches **Hit@8 ≥ 0.90**.
+**Delivery order change:** build an **MVP vertical slice first** — Phases 1 → 2 → 3 → lean 4 → lean 5 — getting `learn --llm auto` + `chat` working end-to-end on `ITA_2025` in ~8–10 days. `structure_repair_v1` is deferred until the local golden eval set reaches **Hit@8 ≥ 0.90**.
+
+**v3.2 storage decision:** Postgres + Apache AGE + pgvector (formerly Phase 7) and Docker assets are **removed**. Long-Term Memory is exclusively the **all-local embedded stack** — ChromaDB (vectors), NetworkX `graph.json`, SQLite FTS5/metadata/ledger/cache `fts.db`, SQLite `sessions.db` — running in-process with no database server, no Docker, and no separate serving process. `STORAGE_BACKEND`, `DATABASE_URL`, and `POSTGRES_*` settings are removed; stale env vars are ignored.
 
 Cleanup applied: `PRAPOSAL.md` renamed to `PROPOSAL.md`; duplicate `entity_type` key removed from the metadata list.
 
@@ -70,11 +72,12 @@ Cleanup applied: `PRAPOSAL.md` renamed to `PROPOSAL.md`; duplicate `entity_type`
 4. Context-aware Serving with STM (taxpayer profile, active legal context, rolling summary), bounded tool calls, low latency.
 5. Zero-hallucination posture: schema + evidence validation for learning; deterministic citation/mapping/stub verification for serving.
 6. Idempotent, incremental, cached, resumable learning; cheap repeat queries.
-7. Pluggable storage: local embedded default and Postgres + Apache AGE + pgvector at parity (deferred to post-MVP gate).
+7. All-local embedded storage: ChromaDB (vectors) + NetworkX (graph) + SQLite FTS5/relational/sessions — in-process, no database server, Docker, or separate serving process.
 
 ### Non-Goals (this iteration)
 
 - PDF conversion / Docling calls; re-OCRing rotated schedule pages.
+- Postgres/AGE/pgvector, Docker, or any external database/serving process; multi-node deployment.
 - Web UI, multi-tenant server, auth (library + CLI first; sessions local single-user).
 - Tax computation engines (slab arithmetic, return filing) or legal advice without grounding.
 - Web search / external legal databases.
@@ -89,7 +92,7 @@ Cleanup applied: `PRAPOSAL.md` renamed to `PROPOSAL.md`; duplicate `entity_type`
 | LLM proposal safety | 100% committed LLM items pass schema + evidence-quote + UID + numeric checks; rejected items audited |
 | Learning LLM budget (reference bundle) | ≤ 1,500 calls in `auto` mode (expected ~600–750 with cache); re-run unchanged bundle = **0 LLM calls** |
 | Cross-reference precision (golden set) | ≥ 0.95 precision; recall reported |
-| Retrieval quality (golden queries) | **Hit@8 ≥ 0.90** required before Phase 7 (Postgres); mapping queries include both new & old nodes when mapped |
+| Retrieval quality (golden queries) | **Hit@8 ≥ 0.90** release gate; mapping queries include both new & old nodes when mapped |
 | Citation faithfulness | 100% `[uid]` citations resolve to retrieved/hydrated/expanded blocks; unsupported claims rejected/repaired |
 | STM accuracy (scripted dialogues) | ≥ 0.95 slot extraction accuracy; 0 cross-session leakage |
 | Serving latency (reference KB) | `query` p50 < 1 s; `ask`/`chat` hot path **1–2 LLM calls** (post-turn updater after answer), tool calls ≤ 4 |
@@ -123,7 +126,7 @@ Cleanup applied: `PRAPOSAL.md` renamed to `PROPOSAL.md`; duplicate `entity_type`
                        │            contextual chunks +     entities + typed edges  BM25 lexical       │
                        │            table facts/summaries   + concepts + notes      + ledger/cache     │
                        └────────────────────────────────────────────────────────────────────────────────┘
-                                                LONG-TERM MEMORY (shared, pluggable: local | postgres)
+                                                LONG-TERM MEMORY (all-local embedded: ChromaDB + NetworkX + SQLite)
 
                        ┌──────────────────────── SERVING LOOP (interactive, per session) ───────────────┐
   user turn ──► STM load ──► deterministic prep ──► ServingAgent (serving_agent_system_v1, 1–2 calls)   │
@@ -169,17 +172,18 @@ Cleanup applied: `PRAPOSAL.md` renamed to `PROPOSAL.md`; duplicate `entity_type`
 | Language | Python **3.10+** (repo `.venv` 3.10.11) | `src/` layout, Hatchling |
 | Models/config | Pydantic v2, pydantic-settings | LLM I/O schemas, config from `.env` |
 | HTTP | `httpx.AsyncClient` | Embeddings + LLM; `MockTransport` in tests |
-| Vector (local) | **ChromaDB** `PersistentClient` / `EphemeralClient` (tests) | Precomputed 2,560-dim vectors; cosine |
-| Graph (local) | **NetworkX `MultiDiGraph`** → atomic `graph.json` | `nx.node_link_data`/`graph` with explicit `edges="edges"` |
-| Lexical (local) | **SQLite FTS5** (`fts.db`) | BM25; sanitized queries; `80C`, `194J`, `3CD`, `2(1)` |
+| Vector | **ChromaDB** embedded `PersistentClient` / `EphemeralClient` (tests) | Precomputed 2,560-dim vectors; cosine; in-process |
+| Graph | **NetworkX `MultiDiGraph`** → atomic `graph.json` | `nx.node_link_data`/`graph` with explicit `edges="edges"`; in-process |
+| Lexical | **SQLite FTS5** (`fts.db`) | BM25; sanitized queries; `80C`, `194J`, `3CD`, `2(1)`; in-process |
 | Sessions/ledger/cache | SQLite (`sessions.db`, metadata tables in `fts.db`) | STM, document registry, learning ledger, LLM cache |
-| Production store | PostgreSQL 16 + **Apache AGE** + **pgvector ≥ 0.7** | `halfvec(2560)` HNSW `halfvec_cosine_ops`; GIN `tsvector`; pool hook |
 | Embeddings | `qwen3-embedding-4b` @ `http://barsana/gomodel/v1/embeddings` | 2,560 dims; instruction-aware queries |
 | LLM | **`qwen3.8-flash-next`** @ `http://barsana/gomodel/v1/` | 262,144 context / 32,768 output; JSON mode + tools; `content` + `reasoning_content` |
 | Orchestration | Custom lean orchestrator (no LangChain/LlamaIndex) | Deterministic flow, validation gates, cache, bounded tool loop |
 | Testing | pytest, pytest-asyncio, pytest-cov, `httpx.MockTransport` | Offline unit; live/integration markers |
 | Quality | ruff, mypy strict, pre-commit, GitHub Actions | Already configured |
-| Container | Docker Compose + Dockerfile (Postgres/AGE/pgvector) | Phase 7 (deferred); daemon currently down |
+
+All storage components are embedded libraries running in-process inside the CLI/library. There
+is no database server, Docker container, or separate serving process (no Postgres/AGE/pgvector).
 
 ---
 
@@ -323,7 +327,7 @@ discover → fingerprint → load (SourceDocument) → table classify (batched) 
   - `off`: deterministic + template headers, no LLM calls;
   - `auto` (default): batched table classification, table facts, unified section enrichment (cached; skip already-enriched unchanged content);
   - `full`: also enrich short/boilerplate sections and re-run without cache preference.
-- **Ledger (SQLite/Postgres):** `documents` (sha256, filename, statute_code, effective_date, source_path, source_format, metadata, learn_run_id, ingested_at), `learning_runs` (run_id, doc_id, mode, model, prompt_version, status, counts, token usage, cost, timings, errors), `learning_items` (stage/item status accepted/rejected/review + reason + evidence), `llm_cache`, `review_queue`.
+- **Ledger (SQLite `fts.db`):** `documents` (sha256, filename, statute_code, effective_date, source_path, source_format, metadata, learn_run_id, ingested_at), `learning_runs` (run_id, doc_id, mode, model, prompt_version, status, counts, token usage, cost, timings, errors), `learning_items` (stage/item status accepted/rejected/review + reason + evidence), `llm_cache`, `review_queue`.
 - **Reconciliation:** changed document hash ⇒ re-learn and supersede/remove stale chunks/edges/notes for that `doc_id`; unchanged hash + same model/prompt versions ⇒ skip (0 LLM calls).
 - **Chunk/vector metadata keys (deduped):** `uid`, `doc_id`, `statute_code`, `entity_type`, `section_number`, `title`, `parent_uid`, `has_full_text`, `source_page`/`page_range`, `mapping_type`, `mapping_remarks`, `memory_kind`, `context_header`, applicability booleans, `confidence`, `method`, `model`, `prompt_version`.
 
@@ -331,7 +335,10 @@ discover → fingerprint → load (SourceDocument) → table classify (batched) 
 
 ## 8. Long-Term Memory Store
 
-### 8.1 Local embedded backend (`STORAGE_BACKEND=local`, default)
+### 8.1 All-local embedded backend (sole backend)
+
+All stores are embedded in-process libraries under `LOCAL_KB_DIR`; there is no external database
+server, Docker container, or serving process.
 
 | Store | Tech | Contents |
 |---|---|---|
@@ -364,18 +371,12 @@ discover → fingerprint → load (SourceDocument) → table classify (batched) 
 
 ### 8.3 Unified retrieval units (`statutory_chunks`)
 
-- Columns: `uid` PK, `doc_id`, `statute_code`, `entity_type` (`section | subsection | proviso | explanation | rule | form | circular | notification | schedule | table_fact | memory_note`), `section_number`, `title`, `markdown_content`, `page_range`, `metadata jsonb`, generated `fts_vector` + GIN index, `embedding halfvec(2560)` + HNSW `halfvec_cosine_ops` (Postgres).
+- Fields: `uid` PK, `doc_id`, `statute_code`, `entity_type` (`section | subsection | proviso | explanation | rule | form | circular | notification | schedule | table_fact | memory_note`), `section_number`, `title`, `markdown_content`, `page_range`, `metadata` JSON, `embedding` (2,560-dim vector).
+- Local mapping: canonical chunk rows + FTS5 BM25 index in SQLite `fts.db`; embeddings in the embedded ChromaDB collection (`statutory_chunks`, cosine, precomputed vectors); graph in NetworkX `graph.json`.
 - Embedding text derived at embed time: `context_header + title + statute_code + markdown_content` (no instruction for docs; Qwen3 instruction prefix for queries only).
 - `metadata`: `context_header`, `parent_uid`, `hierarchy_path`, `has_full_text`, `mapping_type`, `mapping_remarks`, `source_uids[]`, `memory_kind`, `applicability{...}` + boolean flags, `method`, `confidence`, `model`, `prompt_version`.
 - **Hard filter keys (deterministic only):** `statute_code`, `entity_type`, `doc_id`.
-- **Soft boost keys (LLM-inferred, never hard filters):** regime, taxpayer categories, assessment/tax year.
-
-### 8.4 Postgres + AGE + pgvector backend (Phase 7, deferred behind eval gate)
-
-- Single Postgres container with `age` + `vector` (≥ 0.7.0); Dockerfile/pinned build; idempotent `01_init.sql`: extensions, graph `virtual_ca_kg`, `documents`, `statutory_chunks` (above), `learning_runs`, `learning_items`, `llm_cache`, `review_queue`, `sessions`, `session_turns`, indexes (HNSW `halfvec_cosine_ops`, GIN).
-- Pool hook every checkout: `LOAD 'age'; SET search_path = ag_catalog, "$user", public;`.
-- AGE adapter: parameterized Cypher, `MERGE` on UIDs/edge discriminators, 1–2 hop traversal, agtype parsing. Contract parity tests local vs postgres.
-- Soft applicability boost implemented in the retrieval layer (Python) for both backends for identical behavior.
+- **Soft boost keys (LLM-inferred, never hard filters):** regime, taxpayer categories, assessment/tax year; applied post-retrieval in Python RRF/authority reranking.
 
 ---
 
@@ -383,7 +384,7 @@ discover → fingerprint → load (SourceDocument) → table classify (batched) 
 
 ### 9.1 Short-Term Memory (STM)
 
-Session-scoped (`session_id`); `SessionStore` Protocol with `InMemorySessionStore` (one-shot/tests) and `SQLiteSessionStore` (`LOCAL_KB_DIR/sessions.db`, persistent `chat`/`--session-id`); Postgres later. TTL/pruning.
+Session-scoped (`session_id`); `SessionStore` Protocol with `InMemorySessionStore` (one-shot/tests) and `SQLiteSessionStore` (`LOCAL_KB_DIR/sessions.db`, persistent `chat`/`--session-id`). TTL/pruning.
 
 **Layer 1 — Taxpayer Profile State (structured slots):**
 
@@ -475,12 +476,11 @@ Last `STM_MAX_TURNS` (8) turns verbatim; when buffer exceeds `STM_SUMMARY_TRIGGE
 
 ## 11. Configuration
 
-`.env` / env via pydantic-settings; no hardcoded URLs/keys; `.env` git-ignored. Existing keys + planned additions (added to `.env.example` now as part of v3.1 adoption):
+`.env` / env via pydantic-settings; no hardcoded URLs/keys; `.env` git-ignored. Existing keys + planned additions (`.env.example` is canonical; Postgres/AGE settings were removed in v3.2):
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `STORAGE_BACKEND` | `local` | `local` or `postgres` |
-| `LOCAL_KB_DIR` | `./.local_kb` | Chroma, graph.json, fts.db, sessions.db |
+| `LOCAL_KB_DIR` | `./.local_kb` | All-local embedded storage: Chroma, graph.json, fts.db, sessions.db |
 | `DOCUMENTS_DIR` | `./data/examples` | Offline bundles root |
 | `EMBEDDING_API_URL`, `EMBEDDING_MODEL=qwen3-embedding-4b`, `EMBEDDING_DIM=2560`, `EMBEDDING_API_KEY`, `EMBEDDING_BATCH_SIZE=16`, `EMBEDDING_TIMEOUT_SECONDS=120`, `EMBEDDING_MAX_RETRIES=3`, `EMBEDDING_QUERY_INSTRUCTION` | current | Embeddings + gateway key |
 | `LLM_BASE_URL=http://barsana/gomodel/v1`, `LLM_MODEL=qwen3.8-flash-next`, `LLM_API_KEY` (blank → EMBEDDING_API_KEY), `LLM_ENABLED=true`, `LLM_TIMEOUT_SECONDS=180`, `LLM_MAX_RETRIES=3`, `LLM_MAX_OUTPUT_TOKENS=4096`, `LLM_TEMPERATURE=0`, `LLM_CONCURRENCY=2`, `LLM_CACHE_ENABLED=true`, `LLM_MIN_CONFIDENCE=0.6` | current | LLM client & validation |
@@ -491,10 +491,10 @@ Last `STM_MAX_TURNS` (8) turns verbatim; when buffer exceeds `STM_SUMMARY_TRIGGE
 | `STM_DB_PATH` | `./.local_kb/sessions.db` | SQLite session store path |
 | `STM_TTL_HOURS` | `72` | Session expiry |
 | `VECTOR_COLLECTION_NAME=statutory_chunks`, `VECTOR_TOP_N=30`, `FTS_TOP_N=30`, `RRF_K=60`, `GRAPH_MAX_HOPS=2`, `EXPANSION_TOP_K=5`, `DEFAULT_QUERY_TOP_K=8`, `CONTEXT_MAX_CHARS=24000`, `SERVING_MAX_TOOL_CALLS=4` | current | Retrieval / serving |
-| `DATABASE_URL`, `POSTGRES_POOL_MIN_SIZE=1`, `POSTGRES_POOL_MAX_SIZE=10` | current | Postgres only |
 | `LOG_LEVEL=INFO` | current | Logging |
 
-No `DOCLING_*` variables.
+No `DOCLING_*` variables. No external database/Docker variables: storage is always all-local
+embedded (`STORAGE_BACKEND`, `DATABASE_URL`, `POSTGRES_*` removed in v3.2; stale values ignored).
 
 ---
 
@@ -519,15 +519,14 @@ Library: `VirtualCA(config)` with `.learn()`, `.query()`, `.ask()`, `.session()`
 
 ```text
 virtual-ca/
-├── ARCHITECTURE.md          # authoritative v3.1 design contract
-├── PROPOSAL.md              # this v3.1 implementation blueprint
+├── ARCHITECTURE.md          # authoritative v3.2 design contract
+├── PROPOSAL.md              # this v3.2 implementation blueprint
 ├── AGENTS.md                # conventions, invariants, progress log
 ├── README.md
 ├── pyproject.toml
 ├── .env.example / .env
-├── docker/                  # Postgres + AGE + pgvector (Phase 7)
 ├── data/examples/           # offline bundles (git-ignored)
-├── scripts/integration_check.py                  # Phase 6/7
+├── scripts/integration_check.py                  # Phase 6
 ├── src/virtual_ca/
 │   ├── __init__.py, cli.py, py.typed
 │   ├── config.py            # pydantic-settings (Phase 1)
@@ -560,8 +559,7 @@ virtual-ca/
 │   │   └── context.py       # authority ordering + provenance rendering (Phase 5)
 │   └── storage/
 │       ├── protocols.py, factory.py  # VectorStore, GraphStore, FTSStore, registry/ledger, SessionStore (Phase 1)
-│       ├── local/           # chroma, networkx, sqlite FTS + metadata/session tables (Phase 1/5)
-│       └── postgres/        # pool, pgvector, AGE, PG FTS, sessions (Phase 7)
+│       └── local/           # embedded chroma, networkx, sqlite FTS + metadata/session tables (Phase 1/5)
 └── tests/
     ├── unit/
     ├── integration/
@@ -585,14 +583,14 @@ virtual-ca/
 
 ### 14.2 Golden evaluation set (Phase 6, `tests/eval/`)
 
-~30–40 curated queries + multi-turn scripts: direct lookups, 1961↔2025 mappings (direct/split/merged/new/omitted), rules/forms, rate/slab/threshold, conceptual, follow-ups. Metrics: Hit@8, MRR, mapping-pair recall, citation resolution rate (100%), unsupported claim rate (0%), mapping-flag completeness (100%), stub disclosure accuracy, STM slot accuracy/follow-up resolution, table classification accuracy, learning token/cost/latency. **Gate: Hit@8 ≥ 0.90 before Phase 7 (Postgres).**
+~30–40 curated queries + multi-turn scripts: direct lookups, 1961↔2025 mappings (direct/split/merged/new/omitted), rules/forms, rate/slab/threshold, conceptual, follow-ups. Metrics: Hit@8, MRR, mapping-pair recall, citation resolution rate (100%), unsupported claim rate (0%), mapping-flag completeness (100%), stub disclosure accuracy, STM slot accuracy/follow-up resolution, table classification accuracy, learning token/cost/latency. **Gate: Hit@8 ≥ 0.90 (release gate).**
 
 ### 14.3 Integration & live checks (`scripts/integration_check.py`)
 
 1. `/gomodel/v1/models` + chat + JSON-mode + tool-call smoke (`qwen3.8-flash-next`).
 2. Embeddings dim == 2560.
 3. Mini offline learn (trimmed fixture) → query/ask with live LLM → citations valid.
-4. Optional real-bundle learn report + `stats`; Postgres/AGE smoke when Docker available. Non-zero exit on failure; keys never printed.
+4. Optional real-bundle learn report + `stats`. Non-zero exit on failure; keys never printed.
 
 ---
 
@@ -617,7 +615,7 @@ virtual-ca/
 | Verifier false positives | Unnecessary repairs/refusals | Strict `[uid]` + union-based plain-text mention validation; repair only on hard failure; soft warnings separate |
 | Stub fabrication from pretraining | Wrong prior-law claims | `has_full_text=false` everywhere + prompt rule requiring explicit missing-text disclosure |
 | STM wrong client facts / drift | Wrong advice | Post-turn slot extractor with evidence, override history, profile displayed, session isolation, reset |
-| Postgres/AGE compatibility | Production delay | Deferred Phase 7; local-first; Protocols + contract parity tests; verify once Docker daemon available |
+| Local KB growth (Chroma/`graph.json`/SQLite) | Slower loads at very large scale | Reference KB is ~4k chunks / ~7k edges; embedded stores handle it in-process; Protocols + contract suites isolate any future adapter need |
 | Prompt injection from document text | Misbehavior | Untrusted-data delimiting, fixed tools, validation gate, no secrets in prompts |
 | Session store growth | Disk bloat | TTL, rolling summaries, bounded turns, prune |
 
@@ -684,18 +682,11 @@ hydration budgets), `structure_repair_v1` only if deterministic repairs leave ga
 `scripts/integration_check.py` (barsana embeddings + LLM, mini learn/ask, optional real bundle).
 **Accept:** eval thresholds from §3 met; integration script passes; docs updated.
 
-### Phase 7 — Postgres + Apache AGE + pgvector Backend (≈2–3 days, only after Phase 6 gate)
-
-`docker-compose.yml`, Dockerfile, idempotent `01_init.sql` (schema §8.4), per-checkout AGE hook,
-Postgres adapters (Vector/Graph/FTS/registry/ledger/sessions), cross-backend contract parity tests +
-Docker smoke; final docs/release verification.
-**Accept:** `STORAGE_BACKEND=postgres` passes same contract tests + AGE/pgvector smoke; soft boost and
-hydration equivalent across backends.
-
-**Total:** MVP (Phases 1–5) ≈ 8–10 dev-days; full (through Phase 7) ≈ 12–15 dev-days.
+**Total:** MVP (Phases 1–5) ≈ 8–10 dev-days; full (Phases 1–6) ≈ 10–12 dev-days. Storage remains
+all-local embedded (ChromaDB + NetworkX + SQLite); there is no Postgres/AGE/pgvector phase.
 
 ```text
-Phase 1 ─► Phase 2 ─► Phase 3 ─► Phase 4 ─► Phase 5 (MVP) ─► Phase 6 (eval gate Hit@8 ≥ 0.90) ─► Phase 7 (Postgres)
+Phase 1 ─► Phase 2 ─► Phase 3 ─► Phase 4 ─► Phase 5 (MVP) ─► Phase 6 (eval gate Hit@8 ≥ 0.90 + live integration)
 ```
 
 ---
@@ -748,4 +739,4 @@ Turn 2: "Does the second proviso apply if turnover is under 10 crore?"
 
 ---
 
-*This v3.1 proposal is now folded into `ARCHITECTURE.md` v3.1. Implementation starts at Phase 1.*
+*This v3.2 proposal is now folded into `ARCHITECTURE.md` v3.2. Implementation starts at Phase 1.*

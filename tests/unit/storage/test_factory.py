@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from pydantic import ValidationError
 
 from tests.contracts.helpers import make_chunk
 from virtual_ca.config import Settings
@@ -34,7 +33,6 @@ def test_create_local_storage_layout_and_writes(tmp_path: Path) -> None:
 def test_create_storage_local_uses_settings(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv("STORAGE_BACKEND", raising=False)
     monkeypatch.delenv("LOCAL_KB_DIR", raising=False)
     monkeypatch.delenv("STM_DB_PATH", raising=False)
     settings = Settings(
@@ -44,23 +42,9 @@ def test_create_storage_local_uses_settings(
     )
     storage = create_storage(settings)
     assert (tmp_path / "kb" / "chroma").exists()
+    assert (tmp_path / "kb" / "fts.db").exists()
     assert (tmp_path / "sessions" / "s.db").exists()
     storage.close()
-
-
-def test_create_storage_postgres_raises_not_implemented() -> None:
-    settings = Settings(
-        _env_file=None,
-        storage_backend="postgres",
-        database_url="postgresql://user:pass@localhost:5432/db",
-    )
-    with pytest.raises(NotImplementedError, match="Phase 7"):
-        create_storage(settings)
-
-
-def test_create_storage_postgres_without_database_url_rejected() -> None:
-    with pytest.raises(ValidationError, match="DATABASE_URL"):
-        Settings(_env_file=None, storage_backend="postgres")
 
 
 def test_storage_components_typed_as_protocols(tmp_path: Path) -> None:

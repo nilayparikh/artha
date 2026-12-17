@@ -7,20 +7,24 @@
 
 ## Purpose
 
-Virtual CA is a self-hosted, **offline-document** Learning + Serving GraphRAG backend for Indian
-Income Tax statutes (Income-tax Act 2025 / Rules 2026 compendiums; historical Income-tax Act 1961 /
-Rules 1962 and Finance Acts). It consumes **offline post-Docling bundles** (Docling JSON +
-Markdown + optional metadata/artifacts) — **no Docling Serve dependency**. The **Learning** part
-loads/classifies/understands documents, deterministically extracts structure, uses an LLM
-(`qwen3.8-flash-next`) for validated enrichment and memory notes, and commits long-term memory to
-graph + vectors + FTS. The **Serving** part performs hybrid GraphRAG retrieval and optional
-strictly grounded answering with citations.
+Virtual CA is a self-hosted, **all-local embedded**, **offline-document** Learning + Serving
+GraphRAG backend for Indian Income Tax statutes (Income-tax Act 2025 / Rules 2026 compendiums;
+historical Income-tax Act 1961 / Rules 1962 and Finance Acts). It consumes **offline post-Docling
+bundles** (Docling JSON + Markdown + optional metadata/artifacts) — **no Docling Serve
+dependency**. The **Learning** part loads/classifies/understands documents, deterministically
+extracts structure, uses an LLM (`qwen3.8-flash-next`) for validated enrichment and memory notes,
+and commits long-term memory to graph + vectors + FTS. The **Serving** part performs hybrid
+GraphRAG retrieval and optional strictly grounded answering with citations. **All storage is
+embedded and in-process** (ChromaDB, NetworkX, SQLite); there is no Postgres/AGE/pgvector, no
+Docker, no database server, and no separate serving process — the embeddings/LLM gateway is the
+only network dependency.
 
 ## Authoritative documents
 
-1. `ARCHITECTURE.md` — **v3.1 authoritative design contract**: offline bundles, Learning/Serving
-   agents, STM, contextual retrieval, small-to-big hydration, verification & stub rules.
-2. `PROPOSAL.md` — **v3.1 implementation blueprint**: phases/MVP order, testing/eval, prompt
+1. `ARCHITECTURE.md` — **v3.2 authoritative design contract**: offline bundles, Learning/Serving
+   agents, STM, contextual retrieval, small-to-big hydration, verification & stub rules,
+   all-local embedded storage.
+2. `PROPOSAL.md` — **v3.2 implementation blueprint**: phases/MVP order, testing/eval, prompt
    contracts, cost/risks, walkthroughs (renamed from `PRAPOSAL.md`).
 3. `README.md` — user-facing setup, configuration, commands, layout.
 4. `.env.example` — canonical list of environment variables and defaults (never put real secrets here).
@@ -38,7 +42,14 @@ strictly grounded answering with citations.
   planner/resolver prompts; post-turn `session_updater_v1`; repair only on hard failure), (4)
   Small-to-Big hydration of parent/sibling provisos, (5) union-based deterministic verification,
   (6) stub awareness (`has_full_text=false`). `PROPOSAL.md` replaces `PRAPOSAL.md`; 6 prompts
-  total; Postgres + `structure_repair_v1` deferred behind golden eval gate (Hit@8 ≥ 0.90).
+  total; `structure_repair_v1` deferred behind golden eval gate (Hit@8 ≥ 0.90).
+- **Architecture v3.2 — all-local embedded storage: complete (code/docs/config).** Postgres +
+  Apache AGE + pgvector and Docker removed from scope. LTM is exclusively the in-process
+  embedded stack: ChromaDB (`PersistentClient`), NetworkX atomic `graph.json`, SQLite FTS5 +
+  metadata/ledger/LLM-cache (`fts.db`), SQLite sessions (`sessions.db`). Removed
+  `STORAGE_BACKEND`/`DATABASE_URL`/`POSTGRES_*` settings + validation, `storage/postgres/`,
+  `postgres` extra (psycopg/pgvector) and Docker gitignore entries; stale env vars are ignored.
+  `create_storage()` always builds the local stack; docs bumped to v3.2; Phase 7 deleted.
 - **Phase 1 — Foundation: complete.** `config.py` (pydantic-settings, all 41 v3.1 envs, URL
   slash normalization, `SecretStr` keys, `LLM_API_KEY`→`EMBEDDING_API_KEY` fallback,
   `DATABASE_URL` required only for postgres), `models.py` (source/table/chunk/graph/applicability/
@@ -106,7 +117,6 @@ strictly grounded answering with citations.
   ≤10), `table_facts_v1`, `section_enricher_v1` (1 unified call/section) prompts, LLM proposal
   validation gates, contextual embedding batches + Chroma commit, review queue, `learn` CLI
   `--llm auto|full`, budget cap (`LLM_MAX_CALLS_PER_DOC=1500`), `--dry-run` parity.
-- Docker daemon was not running at last check; Postgres/AGE stack must be verified once available.
 - `.env` exists locally (git-ignored) and holds the gateway key (`EMBEDDING_API_KEY`).
 - Barsana probes (live): `POST /gomodel/v1/chat/completions` with `qwen3.8-flash-next` works (200;
   returns `content` + `reasoning_content`; JSON mode works); `/gomodel/v1/models` lists it with
@@ -122,14 +132,15 @@ strictly grounded answering with citations.
 - Git repo on branch `main` with remote `origin` (branch renamed from `master` by user; pushes are
   user-controlled — commits are local unless asked). `.env` and `.venv/` are git-ignored.
 - Package uses `src/` layout, Hatchling build backend, package `virtual_ca`, dist name `virtual-ca`.
-- Optional extras: `dev` (pytest, pytest-asyncio, pytest-cov, mypy, ruff, pre-commit) and
-  `postgres` (`psycopg[binary,pool]`, `pgvector`).
+- Optional extras: `dev` only (pytest, pytest-asyncio, pytest-cov, mypy, ruff, pre-commit).
+  The former `postgres` extra (`psycopg`, `pgvector`) was removed in v3.2; those packages may
+  still linger in an existing `.venv` but are not dependencies or used anywhere.
 
 ## Commands
 
 | Task | Command |
 |---|---|
-| Install (editable + extras) | `.\.venv\Scripts\python.exe -m pip install -e ".[dev,postgres]"` |
+| Install (editable + extras) | `.\.venv\Scripts\python.exe -m pip install -e ".[dev]"` |
 | Run all tests | `.\.venv\Scripts\python.exe -m pytest` |
 | Unit tests (offline) | `.\.venv\Scripts\python.exe -m pytest tests/unit` |
 | Tests with coverage | `.\.venv\Scripts\python.exe -m pytest --cov --cov-report=term-missing` |
@@ -145,8 +156,8 @@ strictly grounded answering with citations.
 
 ```text
 virtual-ca/
-├── ARCHITECTURE.md          # authoritative v3.1 design contract (do not silently diverge)
-├── PROPOSAL.md              # v3.1 implementation blueprint (phase plan, eval, walkthroughs)
+├── ARCHITECTURE.md          # authoritative v3.2 design contract (do not silently diverge)
+├── PROPOSAL.md              # v3.2 implementation blueprint (phase plan, eval, walkthroughs)
 ├── AGENTS.md                # this file — keep updated
 ├── README.md
 ├── pyproject.toml           # packaging + ruff/mypy/pytest/coverage settings
@@ -157,14 +168,13 @@ virtual-ca/
 ├── .python-version
 ├── .github/workflows/ci.yml
 ├── data/examples/           # offline post-Docling bundles (content git-ignored)
-├── docker/                  # Postgres + AGE + pgvector assets (Phase 7; placeholders now)
-├── scripts/                 # integration_check.py (Phase 6/7)
+├── scripts/                 # integration_check.py (Phase 6), reference-bundle probes
 ├── src/virtual_ca/
 │   ├── __init__.py          # `__version__`
 │   ├── py.typed
 │   ├── cli.py               # learn <bundle> [--statute] [--llm off|auto|full] [--force]
 │   │                        # [--dry-run]; version (Phase 3 ✅; query/ask/chat Phase 5)
-│   ├── config.py            # pydantic-settings, all v3.1 envs (Phase 1 ✅)
+│   ├── config.py            # pydantic-settings, all v3.2 envs (Phase 1 ✅; v3.2 local-only)
 │   ├── models.py            # SourceDocument/Table, Chunk, Graph, Applicability, MemoryNote,
 │   │                        # Query/Answer/Verification, STM, registry/ledger (Phase 1 ✅)
 │   ├── clients/             # embeddings.py, llm.py + _http.py retry helper (Phase 2 ✅)
@@ -176,12 +186,11 @@ virtual-ca/
 │   │                        # committer.py (Phase 3 ✅); prompts/enrichment (Phase 4)
 │   ├── serving/             # analyzer, rrf, retrieval, stm, tools, verifier, (Phase 5)
 │   │                        # agent, context
-│   └── storage/             # protocols.py, factory.py (Phase 1 ✅)
-│       ├── local/           # chroma.py, networkx.py (atomic graph.json), sqlite_db.py, fts.py,
-│       │                    # registry.py, ledger.py, llm_cache.py, sessions.py (Phase 1 ✅)
-│       └── postgres/        # pool, pgvector, AGE, PG FTS, sessions (Phase 7)
+│   └── storage/             # protocols.py, factory.py (Phase 1 ✅; local-only in v3.2)
+│       └── local/           # chroma.py, networkx.py (atomic graph.json), sqlite_db.py, fts.py,
+│                            # registry.py, ledger.py, llm_cache.py, sessions.py (Phase 1 ✅)
 └── tests/
-    ├── contracts/           # backend-agnostic contract suites (Phase 1 ✅; reused in Phase 7)
+    ├── contracts/           # backend-agnostic contract suites (Phase 1 ✅)
     ├── unit/                # offline tests: config, models, storage contracts/persistence/factory,
     │                        # clients (MockTransport), documents (loader/formats/furniture/
     │                        # tables/normalize/mapping-tables/segmentation), learning
@@ -213,9 +222,11 @@ virtual-ca/
   output + Pydantic validation; cache LLM calls by SHA-256 of `(model, prompt_version, request)`.
   `LLM_MAX_CALLS_PER_DOC=1500` learning budget; `LEARN_LLM_MODE=auto`; STM config `STM_MAX_TURNS=8`,
   `STM_SUMMARY_TRIGGER=12`, `STM_DB_PATH=./.local_kb/sessions.db`, `STM_TTL_HOURS=72`.
-- `DATABASE_URL` is required only when `STORAGE_BACKEND=postgres`.
+- Storage is always all-local embedded under `LOCAL_KB_DIR` (Chroma `chroma/`, `graph.json`,
+  `fts.db`, `sessions.db`). There are **no** `STORAGE_BACKEND`, `DATABASE_URL`, or `POSTGRES_*`
+  settings; stale values for those removed variables are ignored (`extra="ignore"`).
 
-## Design invariants (from ARCHITECTURE.md v3.1 — do not violate)
+## Design invariants (from ARCHITECTURE.md v3.2 — do not violate)
 
 - **Offline document side:** no Docling HTTP calls, no async task polling, no multipart PDF upload.
   Accept offline post-Docling bundles: raw `DoclingDocument` JSON, docling-serve-style wrapped
@@ -249,12 +260,15 @@ virtual-ca/
   global concepts `CONCEPT:<slug>`). Statute codes: `ITA_2025`, `ITR_2026`, `ITA_1961`, `ITR_1962`
   (CLI `--statute` override). All vertex/edge upserts idempotent; re-learning unchanged bundle is
   a no-op (cache document hash + model/prompt versions + LLM cache).
-- **Local backend:** Chroma `PersistentClient(path=LOCAL_KB_DIR/"chroma")` / `EphemeralClient()`
-  in tests; always pass precomputed 2,560-dim embeddings (never Chroma default EF). NetworkX
-  `MultiDiGraph` persisted atomically to `LOCAL_KB_DIR/"graph.json"` via `nx.node_link_data` /
-  `nx.node_link_graph` (pass `edges="edges"` explicitly; NetworkX 3.4+ uses `edges`, not `links`).
-  SQLite `FTS5` in `LOCAL_KB_DIR/"fts.db"` for BM25 + registry/ledger/LLM cache tables; STM in
-  `LOCAL_KB_DIR/"sessions.db"` via `SessionStore`.
+- **All-local embedded LTM (sole backend):** Chroma `PersistentClient(path=LOCAL_KB_DIR/"chroma")`
+  / `EphemeralClient()` in tests; always pass precomputed 2,560-dim embeddings (never Chroma
+  default EF). NetworkX `MultiDiGraph` persisted atomically to `LOCAL_KB_DIR/"graph.json"` via
+  `nx.node_link_data` / `nx.node_link_graph` (pass `edges="edges"` explicitly; NetworkX 3.4+ uses
+  `edges`, not `links`). SQLite `FTS5` in `LOCAL_KB_DIR/"fts.db"` for BM25 + canonical chunks +
+  registry/ledger/LLM cache tables; STM in `LOCAL_KB_DIR/"sessions.db"` via `SessionStore`.
+  No Postgres/AGE/pgvector, Docker assets, database server, or serving daemon; everything runs
+  in-process in the CLI/library. The storage Protocols stay the only storage boundary, but no
+  external-database adapter is part of the design.
 - **Graph schema:** vertices `Statute`, `Chapter`, `Section`, `SubSection` (`kind` ∈ `sub_section |
   proviso | explanation | clause`), `Rule`, `Form`, `CircularOrNotification`, `Schedule`,
   `Concept`, `MemoryNote` (`kind` ∈ `summary | mapping_explanation | table_fact`); edges `ENACTS`,
@@ -278,7 +292,7 @@ virtual-ca/
   reaches the Serving Agent. Never hand a naked proviso to the agent.
 - **Long-term memory:** unified retrieval units in `statutory_chunks` (`uid` PK, `entity_type` ∈
   `section | subsection | proviso | explanation | rule | form | circular | notification |
-  schedule | table_fact | memory_note`; `metadata jsonb` with `context_header`, `parent_uid`,
+  schedule | table_fact | memory_note`; `metadata` JSON with `context_header`, `parent_uid`,
   `hierarchy_path`, `has_full_text`, mapping info, `source_uids`, `memory_kind`, applicability
   JSON + boolean flags, method/confidence). `MemoryNote` kinds v1: `summary`,
   `mapping_explanation`, `table_fact` (no `concept_note`/`faq` chunks). Embedding text =
@@ -290,13 +304,6 @@ virtual-ca/
   `applies_non_resident`, `applies_unspecified`, `applies_old_regime`, `applies_new_regime`,
   `applies_regime_both`) and applied as a **post-retrieval soft boost** in RRF/authority reranking
   — never a hard LLM-derived filter.
-- **Postgres backend (Phase 7, after eval gate):** PostgreSQL with `age` + `vector` (pgvector ≥
-  0.7.0), graph `virtual_ca_kg`, `documents` (SHA-256 dedup, `source_path`, `source_format`, no
-  docling task id), `statutory_chunks` with `embedding halfvec(2560)` + HNSW
-  `halfvec_cosine_ops` + generated `tsvector` column with GIN index + `metadata jsonb`, plus
-  learning ledger/review/llm_cache/sessions tables. Every connection checkout runs `LOAD 'age';
-  SET search_path = ag_catalog, "$user", public;` in the same session as pgvector/Cypher. Never
-  use fp32 `vector(2560)` (HNSW caps at 2,000 dims).
 - **Serving:** deterministic prep (citation extraction + baseline retrieval seed + STM prompt) →
   `serving_agent_system_v1` with tools `resolve_mapping`, `get_section_neighborhood`,
   `hybrid_search`, `get_chunk` (1–2 calls typical, ≤ 4 tool continuations) → RRF (k=60) + soft
@@ -322,8 +329,8 @@ virtual-ca/
   state *"Mapped from 1961 Act Section X (full 1961 statutory text not yet loaded in KB)"* rather
   than filling prior-law content from pretraining.
 - **MVP-first delivery:** Phases 1→2→3→lean 4→lean 5 give `learn --llm auto` + `chat` end-to-end on
-  `ITA_2025` (~8–10 dev-days). Postgres/AGE (Phase 7) and `structure_repair_v1` are deferred until
-  local golden eval reaches **Hit@8 ≥ 0.90**.
+  `ITA_2025` (~8–10 dev-days). `structure_repair_v1` is deferred until local golden eval reaches
+  **Hit@8 ≥ 0.90**. Storage stays all-local embedded (no Postgres/AGE/pgvector phase).
 
 ## Code conventions
 
@@ -343,8 +350,8 @@ virtual-ca/
 - Unit tests are fully offline and fast: `chromadb.EphemeralClient()`, in-memory NetworkX,
   SQLite `:memory:`, `httpx.MockTransport` for embedding + LLM clients, fake embedder/LLM, temp dirs.
 - Storage contract suites live in `tests/contracts/` (backend-agnostic mixins) with concrete local
-  adapter subclasses under `tests/unit/storage/`; Phase 7 Postgres adapters subclass the same
-  mixins for parity. Contract conventions: search `score` is higher-is-better (vector = cosine
+  adapter subclasses under `tests/unit/storage/`; every adapter must pass the same mixins.
+  Contract conventions: search `score` is higher-is-better (vector = cosine
   similarity, FTS = negated BM25); `HardFilters` accepts only `statute_code`/`entity_type`/
   `doc_id`; edge identity = `(source, target, edge_type, resolved_key)` where an explicit `key`
   discriminates parallel edges and the default key (the edge type) replaces on re-upsert;
@@ -366,7 +373,7 @@ virtual-ca/
   section splitting, proviso/explanation segmentation, cross-reference extraction, mapping-type
   derivation, RRF scoring + soft boost, idempotent upserts, authority ordering/provenance, memory
   notes (`summary`/`mapping_explanation`/`table_fact`) + concept tagging, golden eval (Hit@8 ≥
-  0.90 gate before Postgres), reference-bundle regression (910 pages, 303 tables, 29 mapping
+  0.90 release gate), reference-bundle regression (910 pages, 303 tables, 29 mapping
   tables, 43 degraded, 536/536 sections or reported misses).
 - Do not bake real API keys into tests; read from env and skip live tests when absent.
 
@@ -375,8 +382,9 @@ virtual-ca/
 - Offline post-Docling bundles for local runs: `data/examples/` (content git-ignored). Never commit
   large bundles/artifacts.
 - Synthetic Docling JSON fixtures: `tests/fixtures/` (tracked).
-- Local runtime artifacts: `.local_kb/` (git-ignored; Chroma dir, `graph.json`, `fts.db`,
-  `llm_cache/`, parsed-document cache).
+- Local runtime artifacts: `.local_kb/` (git-ignored; embedded Chroma dir, `graph.json`,
+  `fts.db` incl. chunks/registry/ledger/LLM cache, `sessions.db`). No external DB or Docker
+  volumes are used.
 
 ## Reference dataset notes — `data/examples/income-tax-act-2025-india/`
 
@@ -640,15 +648,33 @@ by Finance Act, 2026; Act 30 of 2025; in force 1-Apr-2026). Git-ignored; 253.9 M
   - `scripts/learn_reference_bundle.py`: local learn regression probe (load + learn +
     idempotency). `ruff check`, `ruff format --check`, `mypy` strict clean; coverage 93%
     (Phase 3 modules 77–100%).
+- **2026-12-17 — Architecture v3.2: all-local embedded storage only (Postgres/AGE/pgvector removed)**
+  - Confirmed LTM needs only the embedded stack already implemented in Phase 1: ChromaDB
+    (`PersistentClient`, precomputed 2,560-dim vectors), NetworkX `MultiDiGraph` → atomic
+    `graph.json`, SQLite FTS5 + canonical chunks + registry/ledger/LLM cache (`fts.db`), SQLite
+    STM (`sessions.db`) — all in-process under `LOCAL_KB_DIR`; no database server, Docker, or
+    serving process.
+  - `config.py`: removed `STORAGE_BACKEND`, `DATABASE_URL`, `POSTGRES_POOL_MIN_SIZE/MAX_SIZE`,
+    `database_url_value`, and postgres/DSN cross-field validation. Legacy env vars are ignored
+    by pydantic-settings (`extra="ignore"`).
+  - `storage/factory.py`: `create_storage()` always builds the local stack; removed the
+    `NotImplementedError` postgres branch. Deleted `storage/postgres/`.
+  - `pyproject.toml`: dropped `postgres` optional extra (`psycopg`, `pgvector`) and their mypy
+    overrides; description notes all-local embedded. `.env.example` dropped storage backend,
+    `DATABASE_URL`, `POSTGRES_*`; `.gitignore` dropped Docker volume entries.
+  - Tests updated: removed postgres config/factory tests; added stale-env-var ignore test;
+    contract suite docstrings now "every adapter must pass this suite". Docs bumped to **v3.2**
+    (`ARCHITECTURE.md`, `PROPOSAL.md`, `README.md`, this file); Phase 7 deleted (full = Phases
+    1–6).
 
 ## Phase checklist
 
 - [x] **Phase 0** — Project bootstrap (packaging, tooling configs, directory layout, docs, data folder)
 - [x] **Architecture v3.1** — Offline dual-loop Learning/Serving design + six review fixes folded into docs/env
-- [x] **Phase 1** — Foundation: config (v3.1 envs), models, storage Protocols, local backend (Chroma/NetworkX/SQLite FTS + registry/ledger/STM tables) + tests
+- [x] **Architecture v3.2** — All-local embedded storage only: Postgres/AGE/pgvector + Docker removed; ChromaDB + NetworkX + SQLite in-process
+- [x] **Phase 1** — Foundation: config (v3.2 envs), models, storage Protocols, local backend (Chroma/NetworkX/SQLite FTS + registry/ledger/STM tables) + tests
 - [x] **Phase 2** — Clients (embeddings + LLM: retry/cache/JSON/tools) + offline smart bundle loader + table pre-parser + baseline segmenter + fixtures/tests
 - [x] **Phase 3** — Deterministic Learning core: table state machine, UID normalization, hierarchy segmentation (provisos/explanations), extractors (`MAPS_FROM`, xrefs, rules/forms, amendments, stubs), ledger, `learn --llm off`
 - [ ] **Phase 4** — Lean Learning Agent (3 prompts) + validation gate + contextual embeddings + LTM commit + `learn` CLI (auto/off/full, dry-run, budget)
 - [ ] **Phase 5 — MVP** — Lean Serving + STM: deterministic prep, RRF + soft boost + 1-hop expansion + small-to-big hydration, tools, Serving Agent, deterministic verifier + conditional repair, `session_updater_v1`, CLI `query`/`ask`/`chat`/`stats`; golden eval Hit@8 ≥ 0.90 gate
 - [ ] **Phase 6** — Evaluation, hardening & live integration (golden eval metrics, tuning, `structure_repair_v1` only if needed, `scripts/integration_check.py`)
-- [ ] **Phase 7** — Postgres + AGE + pgvector backend (after eval gate): compose/Dockerfile/init SQL, pool hook, adapters, parity tests, smoke + final docs

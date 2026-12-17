@@ -4,20 +4,21 @@ Self-hosted, offline-document **Learning + Serving** GraphRAG backend for Indian
 statutes: ICAI **Income-tax Act, 2025 / Income-tax Rules, 2026** compendiums and historical
 **Income-tax Act, 1961 / Income-tax Rules, 1962** and Finance Acts.
 
-- Authoritative design (v3.1): [`ARCHITECTURE.md`](ARCHITECTURE.md)
+- Authoritative design (v3.2): [`ARCHITECTURE.md`](ARCHITECTURE.md)
 - End-to-end implementation blueprint / phases / STM / eval: [`PROPOSAL.md`](PROPOSAL.md)
 - Repository conventions, invariants & progress: [`AGENTS.md`](AGENTS.md)
 
-> **Status:** Phases 0–3 complete; architecture v3.1 adopted (offline post-Docling bundles,
+> **Status:** Phases 0–3 complete; architecture v3.2 adopted (offline post-Docling bundles,
 > dual-loop Learning + Serving agent, Short-Term Memory, contextual retrieval, small-to-big
-> hydration, `qwen3.8-flash-next`). Config, data models, storage Protocols, the local backend
-> (Chroma / NetworkX / SQLite FTS5 + registry/ledger/sessions), the embeddings + LLM gateway
-> clients (retry/cache/JSON/tools), the offline smart loader (raw/wrapped/Markdown bundles,
-> furniture stripping, table pre-parser, run-in section segmenter), and the **deterministic
-> learning core** (UID normalization, comparative-mapping row state machine, hierarchy
-> sub-unit splitting, graph/chunk extraction, validation gate, ledger, `learn --llm off`
-> CLI) are implemented with 253 offline tests. `serving/` and LLM enrichment (Phase 4) are
-> next.
+> hydration, `qwen3.8-flash-next`, **all-local embedded storage — no Postgres/AGE/pgvector, no
+> Docker, no serving process**). Config, data models, storage Protocols, the local embedded
+> backend (ChromaDB / NetworkX / SQLite FTS5 + registry/ledger/sessions), the embeddings + LLM
+> gateway clients (retry/cache/JSON/tools), the offline smart loader (raw/wrapped/Markdown
+> bundles, furniture stripping, table pre-parser, run-in section segmenter), and the
+> **deterministic learning core** (UID normalization, comparative-mapping row state machine,
+> hierarchy sub-unit splitting, graph/chunk extraction, validation gate, ledger,
+> `learn --llm off` CLI) are implemented with 253 offline tests. `serving/` and LLM enrichment
+> (Phase 4) are next.
 
 ## Architecture at a glance
 
@@ -29,21 +30,24 @@ No live `docling-serve` dependency. Documents are provided as **offline post-Doc
 | **Learning** | Smart offline loader (Docling JSON variants, Markdown fallback, metadata inference) → hierarchy segmentation (sub-sections, provisos, explanations) → deterministic table/graph/cross-reference extraction → 3 unified LLM prompts (`table_classifier_v1`, `table_facts_v1`, `section_enricher_v1`) for table classification, contextual headers, applicability, concepts, implicit links & summaries → validation gate → contextual embeddings + graph + FTS |
 | **Serving** | Short-Term Memory (taxpayer profile, active legal context, rolling conversation summary) + deterministic prep → 1–2-call tool-using Serving Agent (`resolve_mapping`, `get_section_neighborhood`, `hybrid_search`, `get_chunk`) → RRF + soft applicability boost + small-to-big hydration → deterministic self-verification (citations, mapping flags, stub disclosure) → grounded answer with `[uid]` citations |
 
-| Layer | Local backend (`STORAGE_BACKEND=local`, default) | Production backend (`STORAGE_BACKEND=postgres`) |
-|---|---|---|
-| Vector store | ChromaDB `PersistentClient` (precomputed 2,560-dim vectors) | `statutory_chunks.embedding halfvec(2560)` + HNSW `halfvec_cosine_ops` |
-| Knowledge graph | NetworkX `MultiDiGraph` → atomic `graph.json` | Apache AGE graph `virtual_ca_kg` (openCypher) |
-| Keyword search | SQLite `FTS5` (`fts.db`, BM25) | Generated `tsvector` column + GIN index |
-| Embeddings | `qwen3-embedding-4b` (OpenAI-compatible, 2,560 dims) | Same |
-| LLM | `qwen3.8-flash-next` at `barsana/gomodel/v1` (OpenAI-compatible; 262k context, JSON mode, tools) | Same |
+| Layer | All-local embedded stack (in-process, under `LOCAL_KB_DIR`) |
+|---|---|
+| Vector store | ChromaDB embedded `PersistentClient` (precomputed 2,560-dim vectors, cosine) |
+| Knowledge graph | NetworkX `MultiDiGraph` → atomic `graph.json` |
+| Keyword search | SQLite `FTS5` (`fts.db`, BM25) |
+| Metadata / ledger / cache / sessions | SQLite (`fts.db`, `sessions.db`) |
+| Embeddings | `qwen3-embedding-4b` (OpenAI-compatible, 2,560 dims) |
+| LLM | `qwen3.8-flash-next` at `barsana/gomodel/v1` (OpenAI-compatible; 262k context, JSON mode, tools) |
 
 All storage access goes through `VectorStore`, `GraphStore`, and `FTSStore` `Protocol` interfaces.
+Storage is exclusively local and embedded — no database server, Docker, or separate serving
+process; the only network dependency is the embeddings/LLM gateway.
 
 ## Prerequisites
 
 - Python **3.10+** (repo `.venv` uses Python 3.10.11)
 - Network access to the `barsana` OpenAI-compatible gateway (embeddings + LLM), configured in `.env`
-- Docker Desktop (optional, only for the `postgres` backend)
+- No database server, Docker, or separate serving process is required (all storage is embedded)
 
 ## Quick start (Windows / PowerShell)
 
@@ -53,8 +57,8 @@ The virtualenv and `.env` already exist in this workspace. To recreate from scra
 # 1. Create / activate the virtualenv
 .\.venv\Scripts\Activate.ps1
 
-# 2. Install the package in editable mode with dev + postgres extras
-python -m pip install -e ".[dev,postgres]"
+# 2. Install the package in editable mode with dev extras
+python -m pip install -e ".[dev]"
 
 # 3. Create your local env file (already present; never commit .env)
 Copy-Item .env.example .env
@@ -71,8 +75,7 @@ for the complete, commented list. Key variables:
 
 | Variable | Default | Notes |
 |---|---|---|
-| `STORAGE_BACKEND` | `local` | `local` or `postgres` |
-| `LOCAL_KB_DIR` | `./.local_kb` | Chroma store, `graph.json`, `fts.db`, LLM cache |
+| `LOCAL_KB_DIR` | `./.local_kb` | All-local embedded storage: Chroma store, `graph.json`, `fts.db`, `sessions.db` |
 | `DOCUMENTS_DIR` | `./data/examples` | Offline post-Docling bundles for Learning |
 | `EMBEDDING_API_URL` | `http://barsana/gomodel/v1/embeddings` | OpenAI-compatible embeddings endpoint |
 | `EMBEDDING_MODEL` | `qwen3-embedding-4b` | Sent as `model` |
@@ -85,7 +88,9 @@ for the complete, commented list. Key variables:
 | `LEARN_LLM_MODE` | `auto` | Default learning mode: `auto` / `off` / `full` |
 | `STM_MAX_TURNS` / `STM_SUMMARY_TRIGGER` | `8` / `12` | Session buffer size / rolling summary trigger |
 | `STM_DB_PATH` / `STM_TTL_HOURS` | `./.local_kb/sessions.db` / `72` | SQLite session store / expiry |
-| `DATABASE_URL` | — | Only used when `STORAGE_BACKEND=postgres` |
+
+There is no `STORAGE_BACKEND`, `DATABASE_URL`, or `POSTGRES_*` configuration: storage is always
+the local embedded stack. Stale values for those removed variables are ignored.
 
 ## Source documents (offline bundles)
 
@@ -122,20 +127,18 @@ deterministic-only.
 
 ```text
 virtual-ca/
-├── ARCHITECTURE.md          # authoritative v3.1 design contract
-├── PROPOSAL.md              # v3.1 implementation blueprint (phases, eval, STM, prompts)
+├── ARCHITECTURE.md          # authoritative v3.2 design contract
+├── PROPOSAL.md              # v3.2 implementation blueprint (phases, eval, STM, prompts)
 ├── AGENTS.md                # agent/contributor guide + progress log
 ├── README.md
 ├── pyproject.toml           # packaging, deps, ruff/mypy/pytest/coverage config
 ├── .env.example             # documented env vars (no secrets)
 ├── .pre-commit-config.yaml  # ruff + hygiene hooks
 ├── .github/workflows/ci.yml # lint, format, typecheck, tests
-├── docker/                  # optional Postgres + AGE + pgvector assets (Phase 7)
 ├── data/examples/           # offline post-Docling bundles (git-ignored content)
-├── scripts/                 # integration_check.py (Phase 6/7)
+├── scripts/                 # integration_check.py (Phase 6)
 ├── src/virtual_ca/
 │   ├── __init__.py
-│   ├── cli.py               # console entry point (bootstrap stub)
 │   ├── py.typed
 │   ├── config.py, models.py # config + Pydantic models              (Phase 1 ✅)
 │   ├── cli.py               # learn/version CLI                     (Phase 3 ✅)
@@ -148,11 +151,10 @@ virtual-ca/
 │   ├── serving/             # analyzer, RRF, retrieval, STM, tools, verifier, (Phase 5)
 │   │                        # Serving Agent, context
 │   └── storage/             # protocols, factory                    (Phase 1 ✅)
-│       ├── local/           # chroma, networkx (atomic graph.json), sqlite_db, fts,
-│       │                    # registry, ledger, llm_cache, sessions (Phase 1 ✅)
-│       └── postgres/        # pool hook, pgvector, AGE, PG FTS      (Phase 7)
+│       └── local/           # embedded chroma, networkx (atomic graph.json), sqlite_db, fts,
+│                            # registry, ledger, llm_cache, sessions (Phase 1 ✅)
 └── tests/
-    ├── contracts/           # backend-agnostic storage contract suites (Phase 1 ✅; Phase 7 reuse)
+    ├── contracts/           # backend-agnostic storage contract suites (Phase 1 ✅)
     ├── unit/                # offline tests (EphemeralClient, in-memory NX, sqlite :memory:,
     │                        # httpx MockTransport for clients, documents + learning suites)
     ├── integration/         # env-gated live smoke + skipped-if-absent reference-bundle
@@ -183,13 +185,13 @@ virtual-ca/
 - [ ] **Phase 4** — Lean Learning Agent (3 prompts) + validation gate + contextual embeddings + LTM commit + `learn` CLI
 - [ ] **Phase 5 (MVP)** — Lean Serving + STM: RRF + soft boost, small-to-big hydration, tools, Serving Agent, deterministic verifier, CLI `query`/`ask`/`chat`/`stats`; golden eval Hit@8 ≥ 0.90 gate
 - [ ] **Phase 6** — Evaluation, hardening & live integration (`scripts/integration_check.py`)
-- [ ] **Phase 7** — Postgres/AGE/pgvector backend + docker assets + init SQL (after eval gate)
+
+Storage stays **all-local embedded** (ChromaDB + NetworkX + SQLite); there is no Postgres/AGE/pgvector phase.
 
 ## Official references
 
 - OpenAI-compatible Chat Completions API: <https://platform.openai.com/docs/api-reference/chat>
 - Qwen3-Embedding-4B: <https://huggingface.co/Qwen/Qwen3-Embedding-4B>
 - ChromaDB Python client: <https://docs.trychroma.com/reference/python/client>
-- Apache AGE manual: <https://age.apache.org/age-manual/master/index.html>
-- pgvector: <https://github.com/pgvector/pgvector>
-- Postgres + AGE + pgvector reference: <https://github.com/sohamthakurdesai/postgres-age-pgvector>
+- SQLite FTS5: <https://www.sqlite.org/fts5.html>
+- NetworkX JSON graph (node-link): <https://networkx.org/documentation/stable/reference/readwrite/json_graph.html>

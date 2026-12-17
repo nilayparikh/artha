@@ -2,8 +2,9 @@
 
 ```text
 tests/
-├── unit/          # Offline, fast tests (no network, no Docker)
-├── integration/   # Tests against local services / Docker backend
+├── contracts/     # backend-agnostic storage contract suites
+├── unit/          # Offline, fast tests (no network, no external services)
+├── integration/   # Env-gated live gateway smoke + skipped-if-absent reference-bundle regression
 └── fixtures/      # Synthetic DoclingDocument JSON and other small fixtures (tracked)
 ```
 

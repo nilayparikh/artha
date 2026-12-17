@@ -1,4 +1,4 @@
-"""Backend-agnostic VectorStore contract tests (reused for Postgres in Phase 7)."""
+"""Backend-agnostic VectorStore contract tests (every adapter must pass this suite)."""
 
 from __future__ import annotations
 

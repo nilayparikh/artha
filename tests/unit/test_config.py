@@ -50,8 +50,6 @@ class TestEnvExampleParity:
         from_example = Settings(_env_file=ENV_EXAMPLE, _env_file_encoding="utf-8")
         defaults = Settings(_env_file=None)
         for field_name in Settings.model_fields:
-            if field_name in ("database_url",):
-                continue  # example carries a sample DSN; default is None
             assert getattr(from_example, field_name) == getattr(defaults, field_name), field_name
 
     def test_example_has_no_docling_vars(self) -> None:
@@ -75,27 +73,20 @@ class TestKeyFallback:
         assert settings.llm_api_key_effective == "llm-key"
 
     def test_secrets_are_masked(self) -> None:
-        settings = _settings(
-            embedding_api_key="super-secret", database_url="postgresql://u:pw@h/db"
-        )
+        settings = _settings(embedding_api_key="super-secret", llm_api_key="llm-secret")
         rendered = repr(settings) + str(settings)
         assert "super-secret" not in rendered
-        assert "pw" not in rendered
+        assert "llm-secret" not in rendered
 
 
 class TestValidation:
-    def test_postgres_requires_database_url(self) -> None:
-        with pytest.raises(ValidationError):
-            _settings(storage_backend="postgres")
-        settings = _settings(
-            storage_backend="postgres",
-            database_url="postgresql://user:pass@localhost:5432/db",
-        )
-        assert settings.database_url_value == "postgresql://user:pass@localhost:5432/db"
-
-    def test_blank_database_url_rejected_for_postgres(self) -> None:
-        with pytest.raises(ValidationError):
-            _settings(storage_backend="postgres", database_url="   ")
+    def test_removed_backend_env_vars_are_ignored(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # Postgres/AGE was removed in architecture v3.2; stale env vars must not break startup.
+        monkeypatch.setenv("STORAGE_BACKEND", "postgres")
+        monkeypatch.setenv("DATABASE_URL", "postgresql://user:pass@localhost:5432/db")
+        settings = Settings(_env_file=None)
+        assert not hasattr(settings, "storage_backend")
+        assert not hasattr(settings, "database_url")
 
     def test_stm_trigger_must_be_at_least_max_turns(self) -> None:
         with pytest.raises(ValidationError):
@@ -116,7 +107,7 @@ class TestValidation:
         with pytest.raises(ValidationError):
             _settings(embedding_batch_size=-1)
         with pytest.raises(ValidationError):
-            _settings(postgres_pool_min_size=5, postgres_pool_max_size=2)
+            _settings(stm_ttl_hours=0)
 
     def test_learn_mode_enum(self) -> None:
         assert _settings(learn_llm_mode="off").learn_llm_mode == "off"

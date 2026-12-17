@@ -1,6 +1,6 @@
-# Virtual CA — Offline Dual-Loop Agentic GraphRAG Architecture (v3.1)
+# Virtual CA — Offline Dual-Loop Agentic GraphRAG Architecture (v3.2)
 
-> **Status:** Authoritative design contract. v3.1 folds the accepted v3 proposal fixes (unified
+> **Status:** Authoritative design contract. v3.1 folded the accepted v3 proposal fixes (unified
 > prompt budget, soft applicability filtering, low-latency serving hot path, Small-to-Big
 > hydration, recall-safe verification, stub awareness). Implementation blueprint & phase details:
 > `PROPOSAL.md`.
@@ -9,14 +9,22 @@
 > The agent has two loops: **Learning Agent** (documents → Long-Term Memory) and **Serving Agent**
 > (LTM + session Short-Term Memory → grounded answers). LLM reasoning: `qwen3.8-flash-next` at
 > `http://barsana/gomodel/v1/` (OpenAI-compatible). Embeddings: `qwen3-embedding-4b`.
+>
+> **v3.1 → v3.2:** Postgres + Apache AGE + pgvector removed from scope. Long-Term Memory is
+> exclusively an **all-local embedded stack** — ChromaDB (vectors), NetworkX (`graph.json`),
+> SQLite FTS5/metadata/ledger/cache (`fts.db`), SQLite sessions (`sessions.db`) — running
+> in-process. No database server, Docker container, or separate serving process; the only network
+> dependency is the OpenAI-compatible embeddings/LLM gateway.
 
 ---
 
 ## 1. System Overview
 
-Virtual CA is a self-hosted, offline-document hybrid GraphRAG backend for Indian Income Tax
-statutes (ICAI Income-tax Act, 2025 / Income-tax Rules, 2026 compendiums; historical Income-tax
-Act, 1961 / Income-tax Rules, 1962; Finance Acts; circulars/notifications).
+Virtual CA is a self-hosted, **all-local embedded**, offline-document hybrid GraphRAG backend for
+Indian Income Tax statutes (ICAI Income-tax Act, 2025 / Income-tax Rules, 2026 compendiums;
+historical Income-tax Act, 1961 / Income-tax Rules, 1962; Finance Acts; circulars/notifications).
+It runs in-process as a Python library / CLI; all storage is embedded (ChromaDB, NetworkX, SQLite)
+with no external database server, Docker, or separate serving process.
 
 ### Two-part agent
 
@@ -45,6 +53,10 @@ Act, 1961 / Income-tax Rules, 1962; Finance Acts; circulars/notifications).
    learning ledger.
 9. **Graceful degradation** — LLM off/unavailable ⇒ deterministic loader, heuristic table
    classifier, template contextual headers, deterministic retrieval still work.
+10. **All-local embedded runtime** — LTM is exclusively ChromaDB (embedded `PersistentClient`) +
+    NetworkX atomic `graph.json` + SQLite FTS5/relational/session stores, all in-process under
+    `LOCAL_KB_DIR`. No Postgres/AGE/pgvector, no Docker, no database server, no serving daemon;
+    the only external service is the embeddings/LLM gateway.
 
 ---
 
@@ -219,7 +231,7 @@ discover → fingerprint (SHA-256) → load SourceDocument → table_classifier_
   selective; `full`: also short/boilerplate sections, bypass cache preference).
 - **Incremental:** unchanged document SHA-256 + same model/prompt versions ⇒ skip (0 LLM calls);
   changed doc ⇒ reconcile/supersede stale chunks/edges/notes for that `doc_id`.
-- **Ledger/registry (SQLite `fts.db` local / Postgres tables):** `documents` (sha256, filename,
+- **Ledger/registry (SQLite `fts.db`):** `documents` (sha256, filename,
   statute_code, effective_date, source_path, source_format, metadata, learn_run_id, ingested_at),
   `learning_runs` (mode, model, prompt_version, status, counts, tokens, cost, timings, errors),
   `learning_items` (accepted/rejected/review + reason + evidence), `llm_cache`, `review_queue`.
@@ -228,18 +240,21 @@ discover → fingerprint (SHA-256) → load SourceDocument → table_classifier_
 
 ## 4. Long-Term Memory (LTM)
 
-### 4.1 Local embedded backend (`STORAGE_BACKEND=local`, default)
+### 4.1 All-local embedded backend (sole backend)
 
-- **Semantic:** Chroma `PersistentClient(LOCAL_KB_DIR/"chroma")` / `EphemeralClient()` tests;
-  explicit 2,560-dim embeddings (no default EF); metadata for deterministic hard filters +
-  applicability booleans for soft boost.
+All Long-Term Memory lives under `LOCAL_KB_DIR` and is accessed in-process; there is no database
+server, Docker container, or separate serving process.
+
+- **Semantic:** embedded Chroma `PersistentClient(LOCAL_KB_DIR/"chroma")` / `EphemeralClient()`
+  in tests; explicit 2,560-dim embeddings (no default EF); metadata for deterministic hard filters
+  + applicability booleans for soft boost.
 - **Structural:** NetworkX `MultiDiGraph` → atomic `LOCAL_KB_DIR/"graph.json"`
   (`nx.node_link_data`/`graph`, explicit `edges="edges"`, temp file + `os.replace`).
 - **Lexical:** SQLite `FTS5` `LOCAL_KB_DIR/"fts.db"` (sanitized queries, BM25; identifiers `80C`,
   `194J`, `3CD`, `2(1)`); metadata/registry/ledger/cache tables.
 - **Sessions:** SQLite `sessions.db` (STM) via `SessionStore`.
 
-### 4.2 Graph schema (`virtual_ca_kg` in Postgres)
+### 4.2 Graph schema (NetworkX `graph.json`)
 
 **Vertices:** `Statute`, `Chapter`, `Section`, `SubSection` (`kind` ∈ `sub_section | proviso |
 explanation | clause`), `Rule`, `Form`, `CircularOrNotification`, `Schedule`, `Concept`,
@@ -275,24 +290,25 @@ suffixes (`2A`, `80C`, `194J`, `12AB`), moves bracket annotations to `remarks`.
 
 - `uid` PK, `doc_id`, `statute_code`, `entity_type` (`section | subsection | proviso | explanation
   | rule | form | circular | notification | schedule | table_fact | memory_note`),
-  `section_number`, `title`, `markdown_content`, `page_range`, `metadata jsonb` (v2-chunk fields:
+  `section_number`, `title`, `markdown_content`, `page_range`, `metadata` JSON (v2-chunk fields:
   `context_header`, `parent_uid`, `hierarchy_path`, `has_full_text`, `mapping_type`,
   `mapping_remarks`, `source_uids[]`, `memory_kind`, `applicability{...}`, boolean applicability
-  flags, `method`, `confidence`, `model`, `prompt_version`).
-- Postgres: generated `tsvector` + GIN; `embedding halfvec(2560)` + HNSW `halfvec_cosine_ops`
-  (never fp32 `vector(2560)` — HNSW caps at 2,000 dims).
+  flags, `method`, `confidence`, `model`, `prompt_version`), `embedding` (2,560-dim float vector).
+- **Local mapping:** canonical chunk rows + FTS5 BM25 index in SQLite `fts.db`; embeddings in the
+  embedded Chroma collection (`VECTOR_COLLECTION_NAME=statutory_chunks`, cosine, precomputed
+  2,560-dim vectors); graph in NetworkX `graph.json`.
 - **Hard filters (deterministic only):** `statute_code`, `entity_type`, `doc_id`.
 - **Soft boost (LLM-derived, never hard filter):** `regime`, `taxpayer_category`,
-  `assessment_year`; applied post-retrieval in RRF/authority reranking (Python, both backends).
+  `assessment_year`; applied post-retrieval in RRF/authority reranking (Python).
 
-### 4.4 Postgres + Apache AGE + pgvector backend (Phase 7, after eval gate)
+### 4.4 Embedded-only constraint
 
-Single Postgres container with `age` + `vector` ≥ 0.7; Docker Compose + Dockerfile + idempotent
-`01_init.sql` (extensions, graph `virtual_ca_kg`, `documents`, `statutory_chunks`,
-`learning_runs`, `learning_items`, `llm_cache`, `review_queue`, `sessions`, `session_turns`,
-HNSW + GIN indexes). Per-checkout hook: `LOAD 'age'; SET search_path = ag_catalog, "$user",
-public;`. AGE adapter: parameterized Cypher, `MERGE` on UIDs/edge discriminators, 1–2 hop
-traversal, agtype parsing. Contract parity tests local vs Postgres.
+Storage is exclusively the local embedded stack (ChromaDB + NetworkX + SQLite). The
+`VectorStore` / `GraphStore` / `FTSStore` / registry / ledger / `SessionStore` Protocols remain
+the only storage boundary so adapters stay swappable and testable, but no external database
+(Postgres/AGE/pgvector or otherwise), Docker asset, or database server is part of the design.
+All tests run offline with ephemeral/in-memory adapters (`EphemeralClient`, in-memory NetworkX,
+SQLite `:memory:`).
 
 ---
 
@@ -413,14 +429,13 @@ All via pydantic-settings; `.env` git-ignored; no hardcoded URLs/keys; no `DOCLI
 
 | Group | Variables |
 |---|---|
-| Storage | `STORAGE_BACKEND=local`, `LOCAL_KB_DIR=./.local_kb`, `VECTOR_COLLECTION_NAME=statutory_chunks` |
+| Storage (all-local embedded) | `LOCAL_KB_DIR=./.local_kb`, `VECTOR_COLLECTION_NAME=statutory_chunks` |
 | Documents | `DOCUMENTS_DIR=./data/examples` |
 | Embeddings | `EMBEDDING_API_URL=http://barsana/gomodel/v1/embeddings`, `EMBEDDING_API_KEY`, `EMBEDDING_MODEL=qwen3-embedding-4b`, `EMBEDDING_DIM=2560`, `EMBEDDING_BATCH_SIZE=16`, `EMBEDDING_TIMEOUT_SECONDS=120`, `EMBEDDING_MAX_RETRIES=3`, `EMBEDDING_QUERY_INSTRUCTION` |
 | LLM | `LLM_BASE_URL=http://barsana/gomodel/v1`, `LLM_MODEL=qwen3.8-flash-next`, `LLM_API_KEY` (blank → `EMBEDDING_API_KEY`), `LLM_ENABLED=true`, `LLM_TIMEOUT_SECONDS=180`, `LLM_MAX_RETRIES=3`, `LLM_MAX_OUTPUT_TOKENS=4096`, `LLM_TEMPERATURE=0`, `LLM_CONCURRENCY=2`, `LLM_CACHE_ENABLED=true`, `LLM_MIN_CONFIDENCE=0.6`, `LLM_MAX_CALLS_PER_DOC=1500` |
 | Learning | `LEARN_LLM_MODE=auto` |
 | STM | `STM_MAX_TURNS=8`, `STM_SUMMARY_TRIGGER=12`, `STM_DB_PATH=./.local_kb/sessions.db`, `STM_TTL_HOURS=72` |
 | Retrieval/Serving | `VECTOR_TOP_N=30`, `FTS_TOP_N=30`, `RRF_K=60`, `GRAPH_MAX_HOPS=2`, `EXPANSION_TOP_K=5`, `DEFAULT_QUERY_TOP_K=8`, `CONTEXT_MAX_CHARS=24000`, `SERVING_MAX_TOOL_CALLS=4` |
-| Postgres | `DATABASE_URL` (only when `STORAGE_BACKEND=postgres`), `POSTGRES_POOL_MIN_SIZE=1`, `POSTGRES_POOL_MAX_SIZE=10` |
 | Logging | `LOG_LEVEL=INFO` |
 
 ---
@@ -457,11 +472,11 @@ Library: `VirtualCA(config)` → `.learn()`, `.query()`, `.ask()`, `.session()`;
 - **Reference bundle regression (local, skipped if absent):** 910 pages, 303 tables, 29 mapping
   tables, 43 degraded, 536/536 sections or reported misses, glitch repairs, section 2/3 boundaries.
 - **Golden eval (`tests/eval/`, Phase 6):** ~30–40 queries + multi-turn scripts; metrics Hit@8 ≥
-  0.90 (gate for Phase 7), MRR, mapping recall, citation resolution 100%, unsupported claim rate
+  0.90 (release gate), MRR, mapping recall, citation resolution 100%, unsupported claim rate
   0%, mapping-flag completeness 100%, stub disclosure, STM accuracy, learning calls/tokens/cost.
 - **Live integration (`scripts/integration_check.py`):** `qwen3.8-flash-next` chat + JSON + tool
-  smoke; embeddings 2,560 dims; mini learn → query/ask with live LLM; optional real bundle +
-  Postgres smoke. Non-zero exit on failure; keys never printed.
+  smoke; embeddings 2,560 dims; mini learn → query/ask with live LLM; optional real bundle learn.
+  Non-zero exit on failure; keys never printed.
 
 ---
 
@@ -485,10 +500,9 @@ Library: `VirtualCA(config)` → `.learn()`, `.query()`, `.ask()`, `.session()`;
   `stats`. Gate: golden eval Hit@8 ≥ 0.90.
 - **Phase 6 — Evaluation, Hardening & Live Integration (≈1–2d):** golden eval runner, tuning,
   `structure_repair_v1` only if needed, live integration script, docs.
-- **Phase 7 — Postgres + AGE + pgvector (≈2–3d, after gate):** compose/Dockerfile/init SQL,
-  pool hook, adapters, parity tests, smoke + final docs.
 
-MVP (Phases 1–5) ≈ 8–10 dev-days; full ≈ 12–15 dev-days.
+MVP (Phases 1–5) ≈ 8–10 dev-days; full (Phases 1–6) ≈ 10–12 dev-days. Storage stays all-local
+embedded; there is no Postgres/AGE/pgvector phase.
 
 ---
 
@@ -497,6 +511,5 @@ MVP (Phases 1–5) ≈ 8–10 dev-days; full ≈ 12–15 dev-days.
 - OpenAI-compatible Chat Completions API: <https://platform.openai.com/docs/api-reference/chat>
 - Qwen3-Embedding-4B model card: <https://huggingface.co/Qwen/Qwen3-Embedding-4B>
 - ChromaDB Python client: <https://docs.trychroma.com/reference/python/client>
-- Apache AGE manual: <https://age.apache.org/age-manual/master/index.html>
-- pgvector: <https://github.com/pgvector/pgvector>
-- Postgres + AGE + pgvector reference: <https://github.com/sohamthakurdesai/postgres-age-pgvector>
+- SQLite FTS5: <https://www.sqlite.org/fts5.html>
+- NetworkX JSON graph (node-link): <https://networkx.org/documentation/stable/reference/readwrite/json_graph.html>
