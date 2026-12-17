@@ -73,11 +73,39 @@ strictly grounded answering with citations.
   tables, furniture residuals 0, baseline segmentation 468/536 sections with first=1/last=536);
   env-gated live smoke (`VIRTUAL_CA_LIVE=1`) verified against barsana; ruff/mypy-strict clean;
   coverage 93%.
-- **Next up: Phase 3 (Deterministic Learning Core)** — table/row state machine (row typing,
-  header state, cross-page carry-over, spans, repairs, mapping types), normalization/UIDs,
-  full hierarchy segmentation (provisos/explanations/chapters/schedules/rules/forms/footnotes),
-  deterministic extractors (`MAPS_FROM`, `CROSS_REFERENCES`, `IMPLEMENTED_BY`, `PRESCRIBES`,
-  `AMENDED_BY`, stubs), chunk drafts, ledger, `learn --llm off`.
+- **Phase 3 — Deterministic Learning Core: complete.** `documents/normalize.py` (UID scheme
+  `{STATUTE}:{TYPE}:{NORMALIZED_ID}` with `CH/SEC/SUB/PROV/EXPL/RULE/FORM/CIRC/NOTIF/SCH/TABLE/
+  MEM` + `STATUTE` tokens, citation-prefix stripping, alpha-suffix preservation, `10(10D)` →
+  base + `raw_reference`, `115TD to 115TF` range expansion, section ordering keys),
+  `documents/mapping_tables.py` (comparative-mapping row state machine: banner/header rows
+  without breaking forward-fill, chapter/group bands, blank-cell forward-fill across tables
+  (orphan 532), bracket wraps `45 [Read with Schedule`+`XIII] 46`, merged `13 14`, trailing-dot
+  bands, multi-section old cells, mapping types direct/split/merged/new via reverse index,
+  rotated-table degradation via `looks_rotated`), `documents/segmentation.py` extended
+  (sub-unit splitter: sub-sections incl. `(1)(a)`, provisos, explanations, clauses with parent
+  anchors + `clause (a)` reference guards + year-parenthetical guards; chapter/schedule spans;
+  `span_text`), `learning/extractors.py` (deterministic graph: Statute/Chapter/Section/
+  SubSection/Schedule nodes + `ENACTS`/`CONTAINS`, `MAPS_FROM` new→old with 1961 stubs,
+  `CROSS_REFERENCES` incl. cross-statute year refs + rule/form/schedule stubs with per-source
+  caps, footnote `IMPLEMENTED_BY`/`AMENDED_BY` with `w.e.f.` date parsing), `learning/chunks.py`
+  (statutory chunk drafts: lead-based section chunks, child units with `parent_uid` +
+  hierarchy path, schedule chunks, bounded table attachments, template context headers, uid
+  dedup), `learning/validator.py` (deterministic commit gate: UID/label/type whitelists,
+  endpoint resolution, parent links, evidence-quote verification against section/table/block
+  registries), `learning/committer.py` (idempotent graph+FTS upsert with force reconciliation),
+  `learning/agent.py` (`LearningAgent`: registry SHA-256 skip → manifests → mapping state
+  machine → expected-sequence segmentation → hierarchy → extraction → validation → commit →
+  ledger; modes off/auto(det)/full(Phase 4); `--dry-run`; unchanged re-learn = no-op, `--force`
+  = 0 net change), `cli.py` rewritten (`learn <bundle> [--statute] [--llm off|auto|full]
+  [--force] [--dry-run]`, `version`, `--version`). Reference-bundle regression: **536/536
+  mapping rows**, 566 `MAPS_FROM` edges, **43/43 rotated schedule tables flagged degraded &
+  excluded**, 493/536 body-section anchors with the rest reported, ~3,900 chunks, ~3,800
+  nodes/~6,100 edges, **0 rejected proposals**, idempotent. 253 tests green; ruff/mypy-strict
+  clean; coverage 93%.
+- **Next up: Phase 4 (Lean Learning Agent + LTM Commit)** — `table_classifier_v1` (batched
+  ≤10), `table_facts_v1`, `section_enricher_v1` (1 unified call/section) prompts, LLM proposal
+  validation gates, contextual embedding batches + Chroma commit, review queue, `learn` CLI
+  `--llm auto|full`, budget cap (`LLM_MAX_CALLS_PER_DOC=1500`), `--dry-run` parity.
 - Docker daemon was not running at last check; Postgres/AGE stack must be verified once available.
 - `.env` exists locally (git-ignored) and holds the gateway key (`EMBEDDING_API_KEY`).
 - Barsana probes (live): `POST /gomodel/v1/chat/completions` with `qwen3.8-flash-next` works (200;
@@ -133,17 +161,19 @@ virtual-ca/
 ├── scripts/                 # integration_check.py (Phase 6/7)
 ├── src/virtual_ca/
 │   ├── __init__.py          # `__version__`
-│   ├── cli.py               # console entry stub (replaced in Phase 4-5: learn/query/ask/chat/stats/review)
 │   ├── py.typed
+│   ├── cli.py               # learn <bundle> [--statute] [--llm off|auto|full] [--force]
+│   │                        # [--dry-run]; version (Phase 3 ✅; query/ask/chat Phase 5)
 │   ├── config.py            # pydantic-settings, all v3.1 envs (Phase 1 ✅)
 │   ├── models.py            # SourceDocument/Table, Chunk, Graph, Applicability, MemoryNote,
 │   │                        # Query/Answer/Verification, STM, registry/ledger (Phase 1 ✅)
 │   ├── clients/             # embeddings.py, llm.py + _http.py retry helper (Phase 2 ✅)
 │   ├── prompts/             # 6 versioned prompt templates + hashes (Phase 4-5)
 │   ├── documents/           # loader.py, formats.py, furniture.py, tables.py,
-│   │                        # segmentation.py (Phase 2 ✅); normalize.py (Phase 3)
-│   ├── learning/            # agent, extractors, enrichment (3 prompts), validator, (Phase 3-4)
-│   │                        # memory committer, ledger
+│   │                        # segmentation.py (Phase 2 ✅); normalize.py (UID scheme),
+│   │                        # mapping_tables.py (row state machine) (Phase 3 ✅)
+│   ├── learning/            # agent.py, extractors.py, chunks.py, validator.py,
+│   │                        # committer.py (Phase 3 ✅); prompts/enrichment (Phase 4)
 │   ├── serving/             # analyzer, rrf, retrieval, stm, tools, verifier, (Phase 5)
 │   │                        # agent, context
 │   └── storage/             # protocols.py, factory.py (Phase 1 ✅)
@@ -154,10 +184,12 @@ virtual-ca/
     ├── contracts/           # backend-agnostic contract suites (Phase 1 ✅; reused in Phase 7)
     ├── unit/                # offline tests: config, models, storage contracts/persistence/factory,
     │                        # clients (MockTransport), documents (loader/formats/furniture/
-    │                        # tables/segmentation)
+    │                        # tables/normalize/mapping-tables/segmentation), learning
+    │                        # (extractors/validator/agent), cli (learn --dry-run)
     ├── integration/         # env-gated live smoke (VIRTUAL_CA_LIVE=1) + skipped-if-absent
-    │                        # reference-bundle regression
+    │                        # reference-bundle regression (Phase 2 loads + Phase 3 learn)
     ├── fixtures/            # tracked synthetic Docling/wrapped/Markdown fixtures + metadata.json
+    │                        # + mapping-glitch and hierarchy fixtures (Phase 3)
     └── eval/                # golden queries + expected citations/mappings (Phase 6)
 ```
 
@@ -547,6 +579,67 @@ by Finance Act, 2026; Act 30 of 2025; in force 1-Apr-2026). Git-ignored; 253.9 M
   - `scripts/probe_reference_bundle.py`: local regression probe (load/manifests/segmentation
     report). `ruff check`, `ruff format --check`, `mypy` strict clean; coverage 93% (Phase 2
     modules 81–100%).
+- **2026-12-17 — Phase 3 (Deterministic Learning Core) complete**
+  - `documents/normalize.py`: UID scheme + `parse_uid`/`make_uid`/`statute_uid`/`concept_uid`,
+    citation normalization (strips `Section`/`Sec.`/`u/s`, dots/spaces/hyphens, keeps alpha
+    suffixes), `section_key` ordering, `parse_old_section_cell` (comma/space/`and` refs,
+    clause citations `10(10A)` → base + clause, same-base alpha-range expansion `115TD to
+    115TF` bounded at 30).
+  - `documents/mapping_tables.py`: `parse_mapping_tables` row state machine — banner/header
+    rows skipped without breaking cross-table forward-fill, chapter bands (`[1-3]` +
+    `CHAPTER I-PRELIMINARY` split across cells) feed `chapter_titles`, sub-heading bands
+    (`A.`, `5. Violations`) reset state, bracket wraps (`45 [Read with Schedule` +
+    `XIII] 46`; bare `XIV]`), merged `13 14` → two rows + warning, trailing-dot band numbers,
+    blank-cell continuation accumulates old refs (orphan 532 across tables), mapping types
+    (`direct`/`split`/`merged` via reverse old→new index/`new`), rotated/garbled tables
+    flagged `degraded_unreadable`/`quality=degraded` and yield zero mappings.
+  - `documents/segmentation.py` extended: `split_sub_units` (sub-section markers incl.
+    `(1)(a)` sequences, `Provided (also|further) that`, `Explanation N.—`, clauses with
+    container anchors; sentence-start prefix + capital/quote/paren lookahead guards reject
+    `sub-section (2)`, `clause (a)`, `sub-sections (1) and (2)`, year parens `(2025)`),
+    `detect_chapters`/`detect_schedules` (line-anchored roman spans), `span_text`
+    (positional extraction). Title extraction: `(1)(a)` lookahead, `[Read with` lookahead,
+    uppercase-suffix fallback for mid-sentence block starts, trailing non-letter rejection
+    (`₹ 500` prose guard); banned-word list unchanged (all-words).
+  - `learning/extractors.py`: `build_deterministic_graph` — Statute/Chapter/Section/
+    SubSection/Schedule vertices with provenance, `ENACTS` (statute→chapter/schedule),
+    `CONTAINS` (chapter→section, section→sub-unit, sub-unit→clause), `MAPS_FROM` new→old with
+    1961 statute/section stubs (`mapping_type`, `raw_reference`, `remarks`, `evidence_source`),
+    `CROSS_REFERENCES` (sections incl. hyphenated `80-IA` + cross-statute year suffix,
+    `sub-section (n) [of section X]`, rules → `ITR_2026` stubs, `Form No.` → FORM stubs,
+    `Schedule <roman>`; self-ref skip; 50-targets/section cap), footnote
+    `IMPLEMENTED_BY` (Rule 163 → `ITR_2026:RULE` stub) and `AMENDED_BY` (Finance Act →
+    `FA_<year>` statute stub with `w.e.f.` date normalization); edge identity dedup.
+  - `learning/chunks.py`: `build_chunks` — section chunks (lead or full text, template
+    context header, hierarchy path, mapping metadata, page ranges), child-unit chunks
+    (subsection/proviso/explanation with `parent_uid`; clauses as subsection chunks),
+    schedule chunks, bounded Markdown table attachments (`render_table_markdown`), uid dedup
+    with warnings.
+  - `learning/validator.py`: deterministic commit gate — UID format, node-label/edge-type
+    whitelists, endpoint resolution, chunk parent links/entity types, evidence-quote
+    verification against section/table-row/block registries (mapping evidence = exact
+    `row N:` grid line).
+  - `learning/committer.py` + `learning/agent.py`: `MemoryCommitter` (idempotent upserts,
+    `force` = `delete_by_doc` reconcile), `LearningAgent.learn_document/learn_bundle`
+    (registry SHA-256 skip → manifests → mapping parse → expected-sequence segmentation →
+    chapters/schedules → sub-units → graph → chunks → validation → commit → ledger
+    `LearningRun`/`LearningItem` summaries + rejects; `off`/`auto`(→off + warning)/`full`
+    (NotImplementedError until Phase 4); `--dry-run` commits nothing).
+  - `cli.py` rewritten: `virtual-ca learn <bundle> [--statute CODE] [--llm off|auto|full]
+    [--force] [--dry-run]` + `version`/`--version` (storage closed by `main`).
+  - Fixtures: `docling_mapping_glitches.json` (banner/header/bands, `13 14`, 45/55 bracket
+    wraps, orphan 532 continuation across tables, rotated table), `docling_hierarchy.json`
+    (chapter line, proviso/explanation/clause section, Rule/Finance-Act footnotes).
+  - Tests: 39 new (253 total) — normalize, mapping state machine, sub-units/chapters/
+    schedules/span_text, extractors (hierarchy/MAPS_FROM+xrefs+footnotes/stubs), validator
+    (incl. `model_construct` invalid labels/types), agent end-to-end (graph/FTS/registry/
+    ledger spot checks, idempotency unchanged-skip + force zero-net-change, dry-run, modes),
+    CLI learn dry-run; reference-bundle regression extended: 536/536 mapping rows, 566
+    `MAPS_FROM` edges, 43/43 degraded rotated tables, 493/536 body anchors (misses reported),
+    ~3,900 chunks/~3,800 nodes/~6,100 edges, **0 rejected proposals**.
+  - `scripts/learn_reference_bundle.py`: local learn regression probe (load + learn +
+    idempotency). `ruff check`, `ruff format --check`, `mypy` strict clean; coverage 93%
+    (Phase 3 modules 77–100%).
 
 ## Phase checklist
 
@@ -554,7 +647,7 @@ by Finance Act, 2026; Act 30 of 2025; in force 1-Apr-2026). Git-ignored; 253.9 M
 - [x] **Architecture v3.1** — Offline dual-loop Learning/Serving design + six review fixes folded into docs/env
 - [x] **Phase 1** — Foundation: config (v3.1 envs), models, storage Protocols, local backend (Chroma/NetworkX/SQLite FTS + registry/ledger/STM tables) + tests
 - [x] **Phase 2** — Clients (embeddings + LLM: retry/cache/JSON/tools) + offline smart bundle loader + table pre-parser + baseline segmenter + fixtures/tests
-- [ ] **Phase 3** — Deterministic Learning core: table state machine, UID normalization, hierarchy segmentation (provisos/explanations), extractors (`MAPS_FROM`, xrefs, rules/forms, amendments, stubs), ledger, `learn --llm off`
+- [x] **Phase 3** — Deterministic Learning core: table state machine, UID normalization, hierarchy segmentation (provisos/explanations), extractors (`MAPS_FROM`, xrefs, rules/forms, amendments, stubs), ledger, `learn --llm off`
 - [ ] **Phase 4** — Lean Learning Agent (3 prompts) + validation gate + contextual embeddings + LTM commit + `learn` CLI (auto/off/full, dry-run, budget)
 - [ ] **Phase 5 — MVP** — Lean Serving + STM: deterministic prep, RRF + soft boost + 1-hop expansion + small-to-big hydration, tools, Serving Agent, deterministic verifier + conditional repair, `session_updater_v1`, CLI `query`/`ask`/`chat`/`stats`; golden eval Hit@8 ≥ 0.90 gate
 - [ ] **Phase 6** — Evaluation, hardening & live integration (golden eval metrics, tuning, `structure_repair_v1` only if needed, `scripts/integration_check.py`)

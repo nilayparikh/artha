@@ -8,14 +8,16 @@ statutes: ICAI **Income-tax Act, 2025 / Income-tax Rules, 2026** compendiums and
 - End-to-end implementation blueprint / phases / STM / eval: [`PROPOSAL.md`](PROPOSAL.md)
 - Repository conventions, invariants & progress: [`AGENTS.md`](AGENTS.md)
 
-> **Status:** Phases 0–2 complete; architecture v3.1 adopted (offline post-Docling bundles,
+> **Status:** Phases 0–3 complete; architecture v3.1 adopted (offline post-Docling bundles,
 > dual-loop Learning + Serving agent, Short-Term Memory, contextual retrieval, small-to-big
 > hydration, `qwen3.8-flash-next`). Config, data models, storage Protocols, the local backend
 > (Chroma / NetworkX / SQLite FTS5 + registry/ledger/sessions), the embeddings + LLM gateway
-> clients (retry/cache/JSON/tools), and the offline smart loader (raw/wrapped/Markdown bundles,
-> furniture stripping, table pre-parser, baseline section segmenter) are implemented with 214
-> offline tests. `learning/` and `serving/` are scaffolded but not yet implemented; the
-> `virtual-ca` CLI is a placeholder until Phase 4.
+> clients (retry/cache/JSON/tools), the offline smart loader (raw/wrapped/Markdown bundles,
+> furniture stripping, table pre-parser, run-in section segmenter), and the **deterministic
+> learning core** (UID normalization, comparative-mapping row state machine, hierarchy
+> sub-unit splitting, graph/chunk extraction, validation gate, ledger, `learn --llm off`
+> CLI) are implemented with 253 offline tests. `serving/` and LLM enrichment (Phase 4) are
+> next.
 
 ## Architecture at a glance
 
@@ -101,6 +103,21 @@ The loader accepts raw `DoclingDocument` JSON, docling-serve-style wrapped resul
 (`document.json_content`/`md_content`), and Markdown-only bundles. Offline tests use synthetic
 fixtures in `tests/fixtures/`.
 
+## CLI
+
+```powershell
+# Deterministic learning (graph + FTS; vectors/LLM enrichment arrive in Phase 4)
+.\.venv\Scripts\virtual-ca.exe learn data/examples/income-tax-act-2025-india/
+.\.venv\Scripts\virtual-ca.exe learn <bundle> --statute ITA_2025 --llm off --dry-run
+.\.venv\Scripts\virtual-ca.exe learn <bundle> --force   # reconcile + re-learn (0 net change)
+
+.\.venv\Scripts\virtual-ca.exe --version
+```
+
+`learn` fingerprints each document (SHA-256) in the registry: unchanged bundles are skipped,
+`--force` re-learns idempotently. `--llm auto|full` arrive in Phase 4; `off` is
+deterministic-only.
+
 ## Project layout
 
 ```text
@@ -121,12 +138,13 @@ virtual-ca/
 │   ├── cli.py               # console entry point (bootstrap stub)
 │   ├── py.typed
 │   ├── config.py, models.py # config + Pydantic models              (Phase 1 ✅)
+│   ├── cli.py               # learn/version CLI                     (Phase 3 ✅)
 │   ├── clients/             # embeddings.py, llm.py (+ _http.py)    (Phase 2 ✅)
 │   ├── prompts/             # 6 versioned prompt templates           (Phase 4-5)
 │   ├── documents/           # loader.py, formats.py, furniture.py, tables.py,
-│   │                        # segmentation.py (Phase 2 ✅); normalize.py (Phase 3)
-│   ├── learning/            # extractors, Learning Agent (3 prompts), validator, (Phase 3-4)
-│   │                        # memory committer, ledger
+│   │                        # segmentation.py (Phase 2 ✅); normalize.py, mapping_tables.py (Phase 3 ✅)
+│   ├── learning/            # agent.py, extractors.py, chunks.py, validator.py,
+│   │                        # committer.py (Phase 3 ✅); 3 LLM prompts (Phase 4)
 │   ├── serving/             # analyzer, RRF, retrieval, STM, tools, verifier, (Phase 5)
 │   │                        # Serving Agent, context
 │   └── storage/             # protocols, factory                    (Phase 1 ✅)
@@ -136,9 +154,11 @@ virtual-ca/
 └── tests/
     ├── contracts/           # backend-agnostic storage contract suites (Phase 1 ✅; Phase 7 reuse)
     ├── unit/                # offline tests (EphemeralClient, in-memory NX, sqlite :memory:,
-    │                        # httpx MockTransport for clients, documents suites)
-    ├── integration/         # env-gated live smoke + skipped-if-absent reference-bundle regression
+    │                        # httpx MockTransport for clients, documents + learning suites)
+    ├── integration/         # env-gated live smoke + skipped-if-absent reference-bundle
+    │                        # regression (Phase 2 loads + Phase 3 deterministic learn)
     ├── fixtures/            # synthetic Docling/wrapped/Markdown fixtures + metadata.json
+    │                        # + mapping-glitch and hierarchy fixtures (Phase 3)
     └── eval/                # golden queries + expected citations/mappings (Phase 6)
 ```
 
@@ -159,7 +179,7 @@ virtual-ca/
 - [x] **Phase 0** — Project bootstrap: packaging, tooling configs, package/test/data layout, docs
 - [x] **Phase 1** — Foundation: config, models, storage Protocols, local backend (Chroma / NetworkX / SQLite FTS5 + registry/ledger/STM tables)
 - [x] **Phase 2** — Clients (embeddings + LLM with cache/retry/JSON/tools) + offline smart bundle loader + table pre-parser + baseline segmenter
-- [ ] **Phase 3** — Deterministic Learning core: table state machine, UID normalization, hierarchy segmentation, graph/link extraction, ledger
+- [x] **Phase 3** — Deterministic Learning core: table state machine, UID normalization, hierarchy segmentation, graph/link extraction, ledger, `learn --llm off`
 - [ ] **Phase 4** — Lean Learning Agent (3 prompts) + validation gate + contextual embeddings + LTM commit + `learn` CLI
 - [ ] **Phase 5 (MVP)** — Lean Serving + STM: RRF + soft boost, small-to-big hydration, tools, Serving Agent, deterministic verifier, CLI `query`/`ask`/`chat`/`stats`; golden eval Hit@8 ≥ 0.90 gate
 - [ ] **Phase 6** — Evaluation, hardening & live integration (`scripts/integration_check.py`)

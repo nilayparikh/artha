@@ -10,7 +10,7 @@ degraded-table quarantine arrive in Phase 3; LLM classification
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from virtual_ca.models import (
     SourceBlock,
@@ -166,6 +166,9 @@ def build_table_manifest(
     )
     if guess is not None:
         classification, confidence, notes = guess
+    quality: Literal["ok", "degraded"] = (
+        "degraded" if classification == "degraded_unreadable" else "ok"
+    )
     return TableManifest(
         table_id=table_id,
         doc_id=doc_id,
@@ -180,6 +183,7 @@ def build_table_manifest(
         classification=classification,
         confidence=confidence,
         notes=notes,
+        quality=quality,
     )
 
 
@@ -216,6 +220,12 @@ def guess_classification(
     first_rows: list[list[str]],
 ) -> tuple[TableClassification, float, str] | None:
     """Deterministic heuristic table guess (LLM classifier refines in Phase 4)."""
+    if looks_rotated(first_rows[:2]):
+        return (
+            "degraded_unreadable",
+            0.9,
+            "rotated schedule-mapping header detected; excluded",
+        )
     text = " ".join(filter(None, (caption, heading))).casefold()
     if "mapping" in text or "vis-a-vis" in text:
         return "comparative_mapping_table", 0.85, "caption/heading mentions mapping"
@@ -233,3 +243,16 @@ def guess_classification(
     if "form" in text:
         return "compliance_or_form_table", 0.5, "caption/heading mentions forms"
     return None
+
+
+def looks_rotated(head_rows: list[list[str]]) -> bool:
+    """Detect rotated/garbled schedule-mapping tables from their header rows.
+
+    The reference bundle's rotated tables (pp. 41-83) scramble the header
+    text ``Parallel Section(s) of Income-tax Act, 1961`` into the first rows
+    and lose the clean ``Section No.`` column header.
+    """
+    head = " ".join(" ".join(row) for row in head_rows)
+    if "parallel section" not in head.casefold():
+        return False
+    return "section no." not in head.casefold()

@@ -1,0 +1,129 @@
+{
+  "schema_name": "DoclingDocument",
+  "version": "1.12.0",
+  "name": "Synthetic Mapping Glitches Fixture",
+  "origin": {"mimetype": "application/pdf", "filename": "Income-Tax-Act-2025.pdf"},
+  "body": {
+    "children": [
+      {"$ref": "#/tables/0"},
+      {"$ref": "#/tables/1"},
+      {"$ref": "#/tables/2"}
+    ]
+  },
+  "tables": [
+    {
+      "self_ref": "#/tables/0",
+      "label": "table",
+      "prov": [{"page_no": 12}],
+      "data": {
+        "num_rows": 12,
+        "num_cols": 4,
+        "orientation": "rot_0",
+        "grid": [
+          [
+            {"text": "Chapters & Sections of the Income-tax Act, 2025"},
+            {"text": "Chapters & Sections of the Income-tax Act, 2025"},
+            {"text": "Page"},
+            {"text": "Parallel"}
+          ],
+          [
+            {"text": "Section No."},
+            {"text": "Chapter No., Chapter heading and Section heading"},
+            {"text": "No."},
+            {"text": "Section(s) of Income-tax Act, 1961"}
+          ],
+          [{"text": "[1-3]"}, {"text": "CHAPTER I-PRELIMINARY"}, {"text": "1-28"}, {"text": ""}],
+          [{"text": "1"}, {"text": "Short title, extent and commencement."}, {"text": "84"}, {"text": "1"}],
+          [{"text": "2"}, {"text": "Definitions."}, {"text": "84"}, {"text": "2"}],
+          [{"text": "9 [Read with Schedule I]"}, {"text": "Income deemed to accrue or arise in India"}, {"text": "116"}, {"text": "9 9A"}],
+          [{"text": "13 14"}, {"text": "Heads of Income."}, {"text": "127"}, {"text": "14A"}],
+          [{"text": "45 [Read with Schedule"}, {"text": "Expenditure on scientific research."}, {"text": "160"}, {"text": "35"}],
+          [{"text": "XIII] 46"}, {"text": "Capital expenditure of specified business."}, {"text": "161"}, {"text": "35AD"}],
+          [{"text": "55 [Read with Schedule"}, {"text": "Insurance business."}, {"text": "168"}, {"text": "44"}],
+          [{"text": "XIV]"}, {"text": ""}, {"text": ""}, {"text": ""}],
+          [{"text": "A."}, {"text": "Sub-heading band"}, {"text": ""}, {"text": "166 167"}],
+          [{"text": "532"}, {"text": "Power to frame schemes."}, {"text": "763"}, {"text": "142B"}]
+        ]
+      }
+    },
+    {
+      "self_ref": "#/tables/1",
+      "label": "table",
+      "prov": [{"page_no": 13}],
+      "data": {
+        "num_rows": 5,
+        "num_cols": 4,
+        "orientation": "rot_0",
+        "grid": [
+          [
+            {"text": "Chapters & Sections of the Income-tax Act, 2025"},
+            {"text": "Chapters & Sections of the Income-tax Act, 2025"},
+            {"text": "Page"},
+            {"text": "Parallel"}
+          ],
+          [
+            {"text": "Section No."},
+            {"text": "Chapter No., Chapter heading and Section heading"},
+            {"text": "No."},
+            {"text": "Section(s) of Income-tax Act, 1961"}
+          ],
+          [{"text": ""}, {"text": ""}, {"text": ""}, {"text": "245R"}],
+          [{"text": ""}, {"text": ""}, {"text": ""}, {"text": "245W"}],
+          [{"text": ""}, {"text": ""}, {"text": ""}, {"text": "151A 157A"}]
+        ]
+      }
+    },
+    {
+      "self_ref": "#/tables/2",
+      "label": "table",
+      "prov": [{"page_no": 70}],
+      "data": {
+        "num_rows": 4,
+        "num_cols": 8,
+        "orientation": "rot_0",
+        "grid": [
+          [
+            {"text": "Act, 1961 Parallel Sections of Income-tax Act, 1961"},
+            {"text": ""},
+            {"text": "10"},
+            {"text": "10(23AA)"},
+            {"text": ""},
+            {"text": ""},
+            {"text": ""},
+            {"text": ""}
+          ],
+          [
+            {"text": "Income-tax Pg. No."},
+            {"text": ""},
+            {"text": ""},
+            {"text": ""},
+            {"text": ""},
+            {"text": ""},
+            {"text": ""},
+            {"text": ""}
+          ],
+          [
+            {"text": "Mapping - Schedules to the Income-tax Act, 2025 vis-a-vis Section(s) of the Particulars"},
+            {"text": ""},
+            {"text": ""},
+            {"text": ""},
+            {"text": ""},
+            {"text": ""},
+            {"text": ""},
+            {"text": ""}
+          ],
+          [
+            {"text": ""},
+            {"text": "SCHEDULE I [read with Section 9(12)(e)]"},
+            {"text": ""},
+            {"text": ""},
+            {"text": ""},
+            {"text": ""},
+            {"text": ""},
+            {"text": ""}
+          ]
+        ]
+      }
+    }
+  ]
+}

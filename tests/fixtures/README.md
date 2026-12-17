@@ -13,6 +13,13 @@ Tracked, synthetic fixtures used by offline tests live here:
 - `markdown_only.md` — Markdown fallback: ATX headings, pipe table, `![Image](...)` ref.
 - `metadata.json` — statute manifest with an unknown key (`custom_field`) that the loader
   stores in `BundleMetadata.extra`.
+- `docling_mapping_glitches.json` — mapping tables with the reference-bundle repair patterns:
+  banner/header rows, chapter band (`[1-3]` + `CHAPTER I-PRELIMINARY`), sub-heading band,
+  `9 [Read with Schedule I]`, merged `13 14`, bracket wraps (`45 [Read with Schedule` +
+  `XIII] 46`, bare `XIV]`), orphan 532 continuation across tables, and a rotated/garbled
+  table that must be flagged `degraded_unreadable`.
+- `docling_hierarchy.json` — chapter line, a section with sub-sections/clauses/proviso/
+  explanation, and `Rule 163` + `Finance Act, 2026` footnote blocks for the extractors.
 
 Do not commit real statutory compendium PDFs or extracted full-text dumps here.
 Place real source bundles in `data/examples/` instead (git-ignored); the

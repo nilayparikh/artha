@@ -1,0 +1,271 @@
+"""Deterministic chunk drafts for the FTS canonical store.
+
+Section chunks carry the heading + lead/operative body; sub-sections,
+provisos, explanations and clauses are independently chunked child units
+(``parent_uid`` + hierarchy path) for sharp vector/FTS matching — parents and
+siblings hydrate at serving time (Small-to-Big). Schedules become
+``entity_type=schedule`` chunks. Non-mapping body tables are rendered to
+Markdown and attached to their enclosing section chunk (bounded). Context
+headers use the deterministic template until Phase 4 LLM enrichment.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+from virtual_ca.documents.mapping_tables import SectionMapping
+from virtual_ca.documents.normalize import make_uid, statute_uid
+from virtual_ca.documents.segmentation import (
+    ScheduleSpan,
+    SectionSpan,
+    SubUnit,
+    span_text,
+)
+from virtual_ca.models import (
+    Chunk,
+    ChunkMetadata,
+    EntityType,
+    SourceDocument,
+)
+
+_MAX_SECTION_CHUNK_CHARS = 40000
+_MAX_TABLE_ATTACH_CHARS = 20000
+
+
+def build_chunks(
+    *,
+    doc: SourceDocument,
+    statute_name: str,
+    sections: Sequence[SectionSpan],
+    section_texts: dict[str, str],
+    lead_by_section: dict[str, str],
+    sub_units_by_section: dict[str, list[SubUnit]],
+    chapter_for_section: dict[str, str | None],
+    schedules: Sequence[ScheduleSpan],
+    mapping_by_id: dict[str, SectionMapping],
+    table_attachments: dict[str, str],
+) -> tuple[list[Chunk], list[str]]:
+    """Build statutory retrieval-unit chunks; returns ``(chunks, warnings)``."""
+    statute_code = doc.metadata.statute_code
+    warnings: list[str] = []
+    chunks: list[Chunk] = []
+    seen_uids: set[str] = set()
+
+    def add_chunk(chunk: Chunk) -> None:
+        if chunk.uid in seen_uids:
+            warnings.append(f"chunk {chunk.uid}: duplicate uid; keeping first")
+            return
+        seen_uids.add(chunk.uid)
+        chunks.append(chunk)
+
+    for span in sections:
+        text = section_texts.get(span.section_id)
+        if text is None:
+            continue
+        section_uid = make_uid(statute_code, "SEC", span.section_id)
+        mapping = mapping_by_id.get(span.section_id)
+        title = (mapping.title if mapping and mapping.title else None) or span.title
+        content = lead_by_section.get(span.section_id) or text
+        attachment = table_attachments.get(span.section_id, "")
+        if attachment:
+            if len(content) + len(attachment) > _MAX_SECTION_CHUNK_CHARS:
+                warnings.append(f"section {span.section_id}: table attachment skipped (size cap)")
+            else:
+                content = f"{content}\n\n{attachment}"
+        end_page = _span_end_page(doc, span)
+        add_chunk(
+            Chunk(
+                uid=section_uid,
+                doc_id=doc.doc_id,
+                statute_code=statute_code,
+                entity_type="section",
+                section_number=span.section_id,
+                title=title,
+                markdown_content=content,
+                page_range=(span.page_no, end_page) if span.page_no else None,
+                metadata=ChunkMetadata(
+                    context_header=_template_header(
+                        title, span.section_id, statute_name, "Section"
+                    ),
+                    hierarchy_path=_hierarchy_path(
+                        statute_code, chapter_for_section.get(span.section_id), section_uid
+                    ),
+                    has_full_text=True,
+                    mapping_type=mapping.mapping_type if mapping else None,
+                    mapping_remarks=mapping.remarks if mapping else None,
+                    method="deterministic",
+                ),
+            )
+        )
+        for chunk in _sub_unit_chunks(
+            doc=doc,
+            statute_code=statute_code,
+            statute_name=statute_name,
+            section_span=span,
+            section_uid=section_uid,
+            sub_units=sub_units_by_section.get(span.section_id, []),
+            chapter_uid=chapter_for_section.get(span.section_id),
+        ):
+            add_chunk(chunk)
+
+    for schedule in schedules:
+        schedule_uid = make_uid(statute_code, "SCH", schedule.roman)
+        schedule_text = span_text(
+            doc.blocks,
+            start_block=schedule.start_block,
+            start_offset=schedule.start_offset,
+            end_block=schedule.end_block,
+            end_offset=schedule.end_offset,
+        )
+        if not schedule_text.strip():
+            continue
+        title = f"Schedule {schedule.roman}"
+        end_page = _end_page(doc, schedule.start_block, schedule.end_block, schedule.page_no)
+        add_chunk(
+            Chunk(
+                uid=schedule_uid,
+                doc_id=doc.doc_id,
+                statute_code=statute_code,
+                entity_type="schedule",
+                title=title,
+                markdown_content=schedule_text,
+                page_range=(schedule.page_no, end_page) if schedule.page_no else None,
+                metadata=ChunkMetadata(
+                    context_header=f"{title} — {statute_name}",
+                    hierarchy_path=[statute_uid(statute_code), schedule_uid],
+                    has_full_text=True,
+                    method="deterministic",
+                ),
+            )
+        )
+
+    return chunks, warnings
+
+
+def _span_end_page(doc: SourceDocument, span: SectionSpan) -> int:
+    return _end_page(doc, span.start_block, span.end_block, span.page_no)
+
+
+def _end_page(doc: SourceDocument, start_block: int, end_block: int, start_page: int | None) -> int:
+    pages = [start_page] if start_page else []
+    for index in range(start_block, end_block + 1):
+        page = doc.blocks[index].page_no
+        if page is not None:
+            pages.append(page)
+    return max(pages, default=0)
+
+
+def _hierarchy_path(statute_code: str, chapter_uid: str | None, unit_uid: str) -> list[str]:
+    path = [statute_uid(statute_code)]
+    if chapter_uid:
+        path.append(chapter_uid)
+    path.append(unit_uid)
+    return path
+
+
+def _template_header(title: str, section_id: str, statute_name: str, kind: str) -> str:
+    if title:
+        return f"{title} — {kind} {section_id}, {statute_name}"
+    return f"{kind} {section_id} of {statute_name}"
+
+
+def _sub_unit_chunks(
+    *,
+    doc: SourceDocument,
+    statute_code: str,
+    statute_name: str,
+    section_span: SectionSpan,
+    section_uid: str,
+    sub_units: list[SubUnit],
+    chapter_uid: str | None,
+) -> list[Chunk]:
+    chunks: list[Chunk] = []
+    section_id = section_span.section_id
+    page_range = (section_span.page_no, section_span.page_no) if section_span.page_no else None
+    for unit in sub_units:
+        entity_type, unit_uid, unit_title = _unit_identity(
+            statute_code, section_id, unit, statute_name
+        )
+        parent_uid = (
+            _unit_parent_uid(statute_code, section_id, unit) if unit.parent_anchor else section_uid
+        )
+        chunks.append(
+            Chunk(
+                uid=unit_uid,
+                doc_id=doc.doc_id,
+                statute_code=statute_code,
+                entity_type=entity_type,
+                section_number=section_id,
+                title=unit_title,
+                markdown_content=unit.text,
+                page_range=page_range,
+                metadata=ChunkMetadata(
+                    context_header=unit_title,
+                    parent_uid=parent_uid,
+                    hierarchy_path=_hierarchy_path(statute_code, chapter_uid, unit_uid),
+                    has_full_text=True,
+                    method="deterministic",
+                ),
+            )
+        )
+    return chunks
+
+
+def _unit_identity(
+    statute_code: str,
+    section_id: str,
+    unit: SubUnit,
+    statute_name: str,
+) -> tuple[EntityType, str, str]:
+    if unit.kind == "proviso":
+        uid = make_uid(statute_code, "PROV", f"{section_id}-{unit.anchor}")
+        return "proviso", uid, f"Proviso {unit.anchor} to Section {section_id}, {statute_name}"
+    if unit.kind == "explanation":
+        uid = make_uid(statute_code, "EXPL", f"{section_id}-{unit.anchor}")
+        return (
+            "explanation",
+            uid,
+            f"Explanation {unit.anchor} to Section {section_id}, {statute_name}",
+        )
+    if unit.kind == "clause":
+        anchor = unit.anchor
+        if unit.parent_anchor is not None:
+            anchor = (
+                f"{unit.parent_anchor[1:]}-{anchor}"
+                if unit.parent_anchor.startswith("s")
+                else f"{unit.parent_anchor}-{anchor}"
+            )
+        uid = make_uid(statute_code, "SUB", f"{section_id}-{anchor}")
+        return "subsection", uid, f"Clause ({unit.anchor}) under Section {section_id}"
+    uid = make_uid(statute_code, "SUB", f"{section_id}-{unit.anchor}")
+    return "subsection", uid, f"Sub-section ({unit.anchor}) of Section {section_id}, {statute_name}"
+
+
+def _unit_parent_uid(statute_code: str, section_id: str, unit: SubUnit) -> str:
+    anchor = unit.parent_anchor or ""
+    if anchor.startswith("p"):
+        return make_uid(statute_code, "PROV", f"{section_id}-{anchor[1:]}")
+    if anchor.startswith("e"):
+        return make_uid(statute_code, "EXPL", f"{section_id}-{anchor[1:]}")
+    return make_uid(statute_code, "SUB", f"{section_id}-{anchor[1:]}")
+
+
+def render_table_markdown(grid: list[list[str]]) -> str:
+    """Render a text grid as a GitHub-flavored Markdown table."""
+    if not grid:
+        return ""
+    width = max((len(row) for row in grid), default=0)
+    if width == 0:
+        return ""
+    rows = [(row + [""] * (width - len(row)))[:width] for row in grid]
+    escaped = [[_escape(cell) for cell in row] for row in rows]
+    lines = [
+        "| " + " | ".join(escaped[0]) + " |",
+        "| " + " | ".join("---" for _ in range(width)) + " |",
+    ]
+    lines.extend("| " + " | ".join(row) + " |" for row in escaped[1:])
+    return "\n".join(lines)
+
+
+def _escape(cell: str) -> str:
+    return cell.replace("|", "\\|").replace("\n", " ")

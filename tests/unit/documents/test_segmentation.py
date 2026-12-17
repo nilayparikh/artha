@@ -1,11 +1,17 @@
-"""Tests for baseline run-in section segmentation."""
+"""Tests for baseline run-in section segmentation and hierarchy units."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
 from virtual_ca.documents.loader import SourceBundleLoader
-from virtual_ca.documents.segmentation import segment_sections
+from virtual_ca.documents.segmentation import (
+    detect_chapters,
+    detect_schedules,
+    segment_sections,
+    span_text,
+    split_sub_units,
+)
 from virtual_ca.models import SourceBlock
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
@@ -152,3 +158,116 @@ def test_alpha_suffixed_section_ids() -> None:
     result = segment_sections(blocks)
     assert [span.section_id for span in result.sections] == ["80C"]
     assert result.sections[0].section_number is None
+
+
+def test_bracket_annotated_heading_detected() -> None:
+    blocks = [
+        block(
+            "Expenditure on scientific research. 45. (1)(a) A deduction shall be allowed "
+            "for any expenditure."
+        )
+    ]
+    result = segment_sections(blocks, expected=[45])
+    assert [span.section_id for span in result.sections] == ["45"]
+    assert result.sections[0].title == "Expenditure on scientific research"
+
+
+def test_currency_fragment_not_a_title() -> None:
+    blocks = [
+        block(
+            "An application for stay of demand shall be accompanied by a fee of "
+            "\u20b9 500. Orders of Appellate Tribunal."
+        )
+    ]
+    result = segment_sections(blocks, expected=[500])
+    assert result.sections == []
+
+
+def test_split_sub_units_mixed_hierarchy() -> None:
+    text = (
+        "Heads of income. 14. Save as otherwise provided, all income shall be classified "
+        "under the following heads of income. Provided that nothing in this section shall "
+        "affect the provisions of section 9. Explanation 1.-For the purposes of this "
+        "section, income shall be computed in the manner prescribed."
+    )
+    lead, units = split_sub_units(text)
+    assert "Save as otherwise provided" in lead
+    assert [(u.kind, u.anchor) for u in units] == [("proviso", "1"), ("explanation", "1")]
+    assert units[0].text.startswith("Provided that nothing")
+    assert units[1].text.startswith("Explanation 1.-")
+
+
+def test_split_sub_units_clauses_under_sub_sections() -> None:
+    text = (
+        "Salaries. 15. (1) The following income shall be chargeable: (a) any salary due; "
+        "(b) any arrears. (2) The year of chargeability shall be the tax year. "
+        "Provided that where the employer is a company, clause (a) shall not apply."
+    )
+    lead, units = split_sub_units(text)
+    assert lead.startswith("Salaries. 15.")
+    kinds = [(u.kind, u.anchor, u.parent_anchor) for u in units]
+    assert kinds == [
+        ("sub_section", "1", None),
+        ("clause", "a", "s1"),
+        ("clause", "b", "s1"),
+        ("sub_section", "2", None),
+        ("proviso", "1", None),
+    ]
+
+
+def test_split_sub_units_ignores_reference_parens() -> None:
+    text = (
+        "Computation. 10. (1) The income referred to in sub-section (2) and in "
+        "sub-sections (5), (6) and (7) shall be included. (2) The amount shall be "
+        "computed for the tax year (2025)."
+    )
+    _, units = split_sub_units(text)
+    assert [(u.kind, u.anchor) for u in units] == [("sub_section", "1"), ("sub_section", "2")]
+    # The "(2025)" year parenthetical never splits.
+    assert all("2025" not in u.anchor for u in units)
+
+
+def test_split_sub_units_without_markers() -> None:
+    lead, units = split_sub_units("Plain text with no markers at all.")
+    assert lead == "Plain text with no markers at all."
+    assert units == []
+
+
+def test_detect_chapters_and_schedules() -> None:
+    blocks = [
+        block("CHAPTER I PRELIMINARY", page_no=2),
+        block("Short title. 1. (1) This Act may be called...", page_no=2),
+        block("CHAPTER II BASIS OF CHARGE", page_no=3),
+        block("Charge of income-tax. 4. (1) Where an assessee...", page_no=3),
+        block("SCHEDULE I [See section 9(12)]", page_no=800),
+        block("SCHEDULE II Rates", page_no=810),
+    ]
+    chapters = detect_chapters(blocks)
+    assert [(c.roman, c.title) for c in chapters] == [
+        ("I", "PRELIMINARY"),
+        ("II", "BASIS OF CHARGE"),
+    ]
+    assert chapters[0].start_block == 0
+    assert chapters[0].end_block == 2
+    schedules = detect_schedules(blocks)
+    assert [(s.roman, s.title) for s in schedules] == [
+        ("I", "[See section 9(12)]"),
+        ("II", "Rates"),
+    ]
+    assert schedules[0].end_block == 5
+
+
+def test_span_text_extraction() -> None:
+    blocks = [
+        block("Start of section one. 1. (1) Body text.", page_no=2),
+        block("Continued body text.", page_no=3),
+        block("Next section. 2. (1) More.", page_no=3),
+    ]
+    text = span_text(
+        blocks, start_block=0, start_offset=0, end_block=1, end_offset=len(blocks[1].text or "")
+    )
+    assert text == "Start of section one. 1. (1) Body text.\nContinued body text."
+    mid = span_text(
+        blocks, start_block=2, start_offset=0, end_block=2, end_offset=len(blocks[2].text or "")
+    )
+    assert mid == "Next section. 2. (1) More."

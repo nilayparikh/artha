@@ -1,0 +1,47 @@
+{
+  "schema_name": "DoclingDocument",
+  "version": "1.12.0",
+  "name": "Synthetic Hierarchy Fixture",
+  "origin": {"mimetype": "application/pdf", "filename": "Income-Tax-Act-2025.pdf"},
+  "body": {
+    "children": [
+      {"$ref": "#/texts/0"},
+      {"$ref": "#/texts/1"},
+      {"$ref": "#/texts/2"},
+      {"$ref": "#/texts/3"},
+      {"$ref": "#/texts/4"}
+    ]
+  },
+  "texts": [
+    {
+      "self_ref": "#/texts/0",
+      "label": "text",
+      "text": "CHAPTER IV COMPUTATION OF TOTAL INCOME",
+      "prov": [{"page_no": 130}]
+    },
+    {
+      "self_ref": "#/texts/1",
+      "label": "text",
+      "text": "Heads of income. 14. Save as otherwise provided, all income shall be classified under the following heads of income. Provided that nothing in this section shall affect the provisions of section 9. Explanation 1.-For the purposes of this section, income shall be computed in the manner prescribed.",
+      "prov": [{"page_no": 130}]
+    },
+    {
+      "self_ref": "#/texts/2",
+      "label": "text",
+      "text": "Salaries. 15. (1) The following income shall be chargeable to tax under the head Salaries: (a) any salary due from an employer; (b) any arrears of salary. (2) In the case of sub-section (1), the year of chargeability shall be the tax year. Provided that where the employer is a company, clause (a) shall not apply. Explanation.-The term \"salary\" includes wages.",
+      "prov": [{"page_no": 131}]
+    },
+    {
+      "self_ref": "#/texts/3",
+      "label": "list_item",
+      "text": "15 Rule 163, Income Tax Rules, 2026.",
+      "prov": [{"page_no": 131}]
+    },
+    {
+      "self_ref": "#/texts/4",
+      "label": "footnote",
+      "text": "16 Substituted by the Finance Act, 2026, w.e.f. 1-4-2026, i.e. from the date of original enactment.",
+      "prov": [{"page_no": 131}]
+    }
+  ]
+}
