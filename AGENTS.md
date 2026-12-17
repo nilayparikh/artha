@@ -806,6 +806,13 @@ Docling pre-processed output bundle for the Income-tax Act, 2025. Git-ignored; 2
     field, and simplified prompt/fallback wording.
   - Added an educational-use-only, "as is", no-warranty, not-for-production/real-life-use notice
     to `README.md` and brief notices to `ARCHITECTURE.md`, `PROPOSAL.md`, and `AGENTS.md`.
+- **2026-12-17 — README: Continuous Learning Agent framing & data availability**
+  - Framed the project in `README.md` as a worked educational example of a **Continuous Learning
+    Agent** for continuously changing finance/compliance/tax/law domains; added a dedicated
+    section describing the learn → remember → apply → verify loop.
+  - Documented that document data / `/data` is not distributed due to infringement concerns and
+    lack of authorization to distribute training sources; users must supply their own eligible
+    dataset and run the Learning Agent. Updated `data/examples/README.md` and prerequisites.
 
 ## Delivery checklist
 

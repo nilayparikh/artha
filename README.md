@@ -1,8 +1,16 @@
-# Virtual CA — Income Tax Knowledge Graph & Hybrid GraphRAG
+# Virtual CA — Continuous Learning Agent for Tax & Regulatory Knowledge
 
-Self-hosted, offline-document **Learning + Serving** GraphRAG backend for Indian Income Tax
-statutes: **Income-tax Act, 2025 / Income-tax Rules, 2026** and historical **Income-tax Act,
-1961 / Income-tax Rules, 1962** and Finance Acts.
+Virtual CA is a self-hosted, offline-document **Learning + Serving** GraphRAG backend for Indian
+Income Tax statutes: **Income-tax Act, 2025 / Income-tax Rules, 2026** and historical
+**Income-tax Act, 1961 / Income-tax Rules, 1962** and Finance Acts. It is a worked example of a
+**Continuous Learning Agent** — an agent built for continuously changing domains such as finance,
+compliance, tax, and law, where new rules, laws, or guidelines can be learned on the fly and
+applied immediately.
+
+The Learning Agent turns each new eligible document bundle into structured, validated local
+memory (knowledge graph + vectors + full-text search); the Serving Agent draws on that memory on
+the very next question — no retraining or redeployment — so answers reflect the newly learned
+material with citations and deterministic verification.
 
 > **Educational use only — not for production or real-life use.** This project is provided for
 > educational and research purposes only. It does not provide legal, tax, or professional advice,
@@ -12,6 +20,37 @@ statutes: **Income-tax Act, 2025 / Income-tax Rules, 2026** and historical **Inc
 > non-infringement. The authors and contributors accept no liability for any loss or damage
 > arising from its use. Always verify against official statutory sources and consult a qualified
 > professional before relying on any output.
+
+## Continuous Learning Agent
+
+Finance, compliance, tax, and law do not stand still: rates change, rules are amended, circulars
+and notifications arrive, and old provisions give way to new ones. A **Continuous Learning Agent**
+is an agent that remains useful in such an environment by converting new, authoritative material
+into durable knowledge as it arrives and applying that knowledge immediately to subsequent work —
+without retraining the underlying model or rebuilding the system.
+
+Virtual CA demonstrates this pattern in an educational, self-contained form:
+
+1. **Learn continuously** — the Learning Agent ingests new offline post-Docling document bundles
+   (statutes, rules, Finance Acts, circulars, notifications), reconstructs statutory structure
+   (sections, sub-sections, provisos, explanations, schedules, tables, comparative mappings),
+   and validates LLM-assisted enrichment. Bundles are fingerprinted for idempotency; changed
+   model/prompt versions or `--force` reconcile stale knowledge.
+2. **Remember locally** — learned knowledge is committed to long-term memory in embedded,
+   in-process storage: a knowledge graph (NetworkX), a vector index (ChromaDB), and a BM25
+   full-text index (SQLite FTS5), together with provenance and applicability metadata.
+3. **Apply immediately** — the Serving Agent queries that same memory on the next question.
+   Newly learned sections, mappings, and rules are available at once through hybrid retrieval
+   and graph expansion, with citations, stub disclosure (`has_full_text=false`), and
+   deterministic self-verification.
+4. **Stay grounded** — deterministic parsing owns structure and facts; every LLM proposal must
+   pass schema, UID, evidence-quote, and numeric validation gates. Rejected or low-confidence
+   items go to a review queue instead of entering the knowledge base.
+
+The loop is domain-agnostic: supply another eligible corpus (a different jurisdiction, financial
+regulation, or compliance framework) and the agent can continuously learn and apply it. The
+project remains strictly an educational and research example — not a production compliance system
+or a substitute for professional advice.
 
 ## What it does
 
@@ -31,6 +70,7 @@ statutes: **Income-tax Act, 2025 / Income-tax Rules, 2026** and historical **Inc
 ## Prerequisites
 
 - Python **3.10+**
+- Your own eligible document bundles in offline post-Docling format (see **Data availability**)
 - Network access to an OpenAI-compatible gateway providing embeddings and chat completions,
   configured in `.env`
 - No database server, Docker, or separate serving process is required
@@ -79,9 +119,22 @@ commented list. Set the endpoints to your own OpenAI-compatible gateway:
 > Replace the placeholder URLs with your actual gateway endpoint. Storage is always the local
 > embedded stack; there is no `STORAGE_BACKEND`, `DATABASE_URL`, or `POSTGRES_*` configuration.
 
+## Data availability
+
+Document data is **not** distributed with this repository, and `/data` is not provided: the
+source documents cannot be redistributed due to infringement concerns, and the maintainers are
+not authorized to distribute training data sources.
+
+To run the project, you must make the agent learn from your own **eligible** dataset — documents
+you are licensed and authorized to use, such as official statutes, rules, circulars, or other
+public-domain/appropriately licensed material. Place the offline post-Docling bundles under
+`data/examples/` (or another `DOCUMENTS_DIR`) and run the Learning Agent to build your local
+knowledge base.
+
 ## Prepare documents
 
-Place offline post-Docling bundles under `data/examples/` (git-ignored). Example:
+Place your own eligible offline post-Docling bundles under `data/examples/` (git-ignored), or
+point `DOCUMENTS_DIR` at another location. Example layout:
 
 ```text
 data/examples/income-tax-act-2025-india/

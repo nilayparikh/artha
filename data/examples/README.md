@@ -1,7 +1,9 @@
 # Example document bundles
 
-Drop **offline post-Docling processed document bundles** here for Learning. No PDF conversion or
-docling-serve is run by this project.
+No document data is distributed with this repository: source documents are not redistributed due
+to infringement concerns, and the maintainers are not authorized to distribute training data
+sources. Place your own **eligible** offline post-Docling processed document bundles here for
+Learning. No PDF conversion or docling-serve is run by this project.
 
 ## Recommended bundle layout
 
@@ -13,7 +15,8 @@ data/examples/<bundle-name>/
 └── artifacts/             # optional page images / pictures (not parsed; provenance only)
 ```
 
-Existing bundle: `income-tax-act-2025-india/` (post-Docling bundle for the Income-tax Act, 2025).
+Example bundle name: `income-tax-act-2025-india/` (post-Docling bundle for the Income-tax Act,
+2025) — supply your own eligible copy.
 
 ## Optional `metadata.json`
 
