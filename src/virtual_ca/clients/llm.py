@@ -1,0 +1,428 @@
+"""OpenAI-compatible chat-completions client (``qwen3.8-flash-next``).
+
+Handles JSON mode / JSON schema, tool calls, ``reasoning_content`` (kept
+strictly separate from ``content`` — reasoning traces must never flow into
+memory or answers), empty-content budget retries, bounded retry/backoff, a
+concurrency semaphore, and a content-hash cache persisted via the
+:class:`~virtual_ca.storage.protocols.LLMCache` protocol.
+
+Cache key = SHA-256 of ``(model, prompt_version, canonical request)``; only
+temperature-0 calls are cached.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+from collections.abc import Sequence
+from types import TracebackType
+from typing import Any
+
+import httpx
+from pydantic import Field
+
+from virtual_ca.clients._http import (
+    RetryExhaustedError,
+    backoff_delay,
+    error_detail,
+    post_json_with_retry,
+)
+from virtual_ca.config import Settings
+from virtual_ca.models import LLMCacheEntry, TokenUsage, _Model
+from virtual_ca.storage.protocols import LLMCache
+
+logger = logging.getLogger(__name__)
+
+
+class LLMError(RuntimeError):
+    """Base class for LLM client failures."""
+
+
+class LLMDisabledError(LLMError):
+    """Raised when the client is called while ``LLM_ENABLED=false``."""
+
+
+class LLMHTTPStatusError(LLMError):
+    """Non-retryable (or retry-exhausted) HTTP error from the gateway."""
+
+    def __init__(self, status_code: int, detail: str) -> None:
+        super().__init__(f"LLM request failed with HTTP {status_code}: {detail}")
+        self.status_code = status_code
+        self.detail = detail
+
+
+class LLMTransportError(LLMError):
+    """Network-level failure after retries were exhausted."""
+
+    def __init__(self, attempts: int, cause: BaseException) -> None:
+        super().__init__(f"LLM request failed after {attempts} attempt(s): {cause}")
+        self.attempts = attempts
+        self.cause = cause
+
+
+class LLMInvalidResponseError(LLMError):
+    """Malformed gateway response (bad JSON, missing choices, bad tool args)."""
+
+
+class LLMEmptyContentError(LLMError):
+    """Response had empty content and no tool calls after budget retries."""
+
+    def __init__(self, message: str, reasoning: str | None = None) -> None:
+        super().__init__(message)
+        self.reasoning = reasoning
+
+
+class ToolCall(_Model):
+    """Parsed and validated assistant tool call."""
+
+    id: str = ""
+    name: str = Field(min_length=1)
+    arguments: dict[str, Any] = Field(default_factory=dict)
+
+
+class LLMResponse(_Model):
+    """Envelope for one chat-completion response.
+
+    ``content`` and ``reasoning`` are kept separate; callers must only consume
+    ``content`` (and ``tool_calls``) for memory/answers. ``cached`` marks
+    cache hits; ``attempts`` counts gateway attempts used (incl. empty-content
+    retries).
+    """
+
+    content: str | None = None
+    reasoning: str | None = None
+    tool_calls: list[ToolCall] = Field(default_factory=list)
+    finish_reason: str | None = None
+    model: str = ""
+    usage: TokenUsage = Field(default_factory=TokenUsage)
+    cached: bool = False
+    attempts: int = Field(default=1, ge=1)
+
+
+def _parse_tool_calls(raw: Any) -> list[ToolCall]:
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise LLMInvalidResponseError("message.tool_calls is not a list")
+    calls: list[ToolCall] = []
+    for entry in raw:
+        if not isinstance(entry, dict):
+            raise LLMInvalidResponseError("tool call entry is not an object")
+        function = entry.get("function")
+        if not isinstance(function, dict) or not isinstance(function.get("name"), str):
+            raise LLMInvalidResponseError("tool call is missing function.name")
+        name = function["name"]
+        args_raw = function.get("arguments")
+        if args_raw is None:
+            arguments: dict[str, Any] = {}
+        elif isinstance(args_raw, dict):
+            arguments = args_raw
+        elif isinstance(args_raw, str):
+            try:
+                parsed: Any = json.loads(args_raw)
+            except json.JSONDecodeError as exc:
+                raise LLMInvalidResponseError(
+                    f"tool call {name!r} arguments are not valid JSON"
+                ) from exc
+            if not isinstance(parsed, dict):
+                raise LLMInvalidResponseError(f"tool call {name!r} arguments are not an object")
+            arguments = parsed
+        else:
+            raise LLMInvalidResponseError(f"tool call {name!r} arguments have unexpected type")
+        call_id = entry.get("id")
+        calls.append(
+            ToolCall(
+                id=str(call_id) if isinstance(call_id, str) else "",
+                name=name,
+                arguments=arguments,
+            )
+        )
+    return calls
+
+
+def _parse_usage(raw: Any) -> TokenUsage:
+    if not isinstance(raw, dict):
+        return TokenUsage(llm_calls=1)
+    details = raw.get("prompt_tokens_details")
+    cached = 0
+    if isinstance(details, dict):
+        try:
+            cached = int(details.get("cached_tokens") or 0)
+        except (TypeError, ValueError):
+            cached = 0
+    try:
+        prompt = int(raw.get("prompt_tokens") or 0)
+        completion = int(raw.get("completion_tokens") or 0)
+    except (TypeError, ValueError):
+        prompt, completion = 0, 0
+    return TokenUsage(
+        prompt_tokens=prompt,
+        completion_tokens=completion,
+        cached_tokens=cached,
+        llm_calls=1,
+    )
+
+
+def _cache_key(model: str, prompt_version: str, payload: dict[str, Any]) -> str:
+    canonical = json.dumps(
+        {"model": model, "prompt_version": prompt_version, "request": payload},
+        sort_keys=True,
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+class LLMClient:
+    """Bounded chat-completions client with cache, tools, and usage accounting.
+
+    ``cache`` may be any :class:`LLMCache` implementation (locally
+    ``SQLiteLLMCache``). Network calls are serialized through an
+    ``asyncio.Semaphore`` sized by ``LLM_CONCURRENCY``.
+    """
+
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        cache: LLMCache | None = None,
+        client: httpx.AsyncClient | None = None,
+        backoff_base: float = 1.0,
+    ) -> None:
+        self._settings = settings
+        self._cache = cache
+        if client is not None:
+            self._client = client
+            self._owns_client = False
+        else:
+            self._client = httpx.AsyncClient(timeout=httpx.Timeout(settings.llm_timeout_seconds))
+            self._owns_client = True
+        self._backoff_base = backoff_base
+        self._sem = asyncio.Semaphore(settings.llm_concurrency)
+        self._chat_url = f"{settings.llm_base_url}/chat/completions"
+        self.stats_calls = 0
+        self.stats_cache_hits = 0
+        self.stats_retries = 0
+
+    def reset_stats(self) -> None:
+        """Zero the call/cache-hit/retry counters."""
+        self.stats_calls = 0
+        self.stats_cache_hits = 0
+        self.stats_retries = 0
+
+    def _headers(self) -> dict[str, str]:
+        key = self._settings.llm_api_key_effective
+        if not key:
+            return {}
+        return {"Authorization": f"Bearer {key}"}
+
+    async def chat(
+        self,
+        messages: Sequence[dict[str, Any]],
+        *,
+        prompt_version: str,
+        json_mode: bool = False,
+        json_schema: dict[str, Any] | None = None,
+        json_schema_name: str = "response",
+        strict_json: bool = False,
+        tools: Sequence[dict[str, Any]] | None = None,
+        tool_choice: str | dict[str, Any] | None = None,
+        temperature: float | None = None,
+        max_output_tokens: int | None = None,
+        cache: bool = True,
+    ) -> LLMResponse:
+        """One chat-completion call with retries, cache, and validation.
+
+        Args:
+            messages: OpenAI-style message dicts (roles may include assistant
+                tool calls and ``tool`` results).
+            prompt_version: version tag of the calling prompt; part of the
+                cache key and required by convention.
+            json_mode: force JSON output (``response_format`` json_object).
+            json_schema: optional JSON schema for structured output.
+            tools: OpenAI tool definitions; responses are parsed into
+                :class:`ToolCall` objects with validated JSON arguments.
+            cache: when false the response is neither read from nor written
+                to the cache (non-zero temperatures are never cached).
+        """
+        if not self._settings.llm_enabled:
+            raise LLMDisabledError("LLM client is disabled (LLM_ENABLED=false)")
+        if not prompt_version.strip():
+            raise ValueError("prompt_version must not be empty")
+        messages_list = list(messages)
+        if not messages_list:
+            raise ValueError("messages must not be empty")
+        payload = self._build_payload(
+            messages_list,
+            json_mode=json_mode,
+            json_schema=json_schema,
+            json_schema_name=json_schema_name,
+            strict_json=strict_json,
+            tools=tools,
+            tool_choice=tool_choice,
+            temperature=temperature,
+            max_output_tokens=max_output_tokens,
+        )
+        effective_temperature = float(payload["temperature"])
+        cacheable = (
+            cache
+            and self._settings.llm_cache_enabled
+            and self._cache is not None
+            and effective_temperature == 0.0
+        )
+        cache_key = (
+            _cache_key(self._settings.llm_model, prompt_version, payload) if cacheable else None
+        )
+        if cache_key is not None and self._cache is not None:
+            entry = self._cache.get(cache_key)
+            if entry is not None:
+                self.stats_cache_hits += 1
+                try:
+                    response = LLMResponse.model_validate(entry.response)
+                except Exception as exc:
+                    logger.warning("discarding corrupt cached LLM response %s: %s", cache_key, exc)
+                else:
+                    response.cached = True
+                    return response
+        return await self._request_with_content_retry(payload, prompt_version, cache_key)
+
+    def _build_payload(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        json_mode: bool,
+        json_schema: dict[str, Any] | None,
+        json_schema_name: str,
+        strict_json: bool,
+        tools: Sequence[dict[str, Any]] | None,
+        tool_choice: str | dict[str, Any] | None,
+        temperature: float | None,
+        max_output_tokens: int | None,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {"model": self._settings.llm_model, "messages": messages}
+        if json_schema is not None:
+            payload["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": json_schema_name,
+                    "schema": json_schema,
+                    "strict": strict_json,
+                },
+            }
+        elif json_mode:
+            payload["response_format"] = {"type": "json_object"}
+        if tools:
+            payload["tools"] = list(tools)
+        if tool_choice is not None:
+            payload["tool_choice"] = tool_choice
+        payload["temperature"] = (
+            self._settings.llm_temperature if temperature is None else temperature
+        )
+        payload["max_tokens"] = (
+            self._settings.llm_max_output_tokens if max_output_tokens is None else max_output_tokens
+        )
+        return payload
+
+    async def _request_with_content_retry(
+        self,
+        payload: dict[str, Any],
+        prompt_version: str,
+        cache_key: str | None,
+    ) -> LLMResponse:
+        budget = 1 + self._settings.llm_max_retries
+        used = 0
+        last_reasoning: str | None = None
+        while True:
+            async with self._sem:
+                try:
+                    http_response, attempts = await post_json_with_retry(
+                        client=self._client,
+                        url=self._chat_url,
+                        payload=payload,
+                        headers=self._headers(),
+                        max_retries=budget - used - 1,
+                        backoff_base=self._backoff_base,
+                        logger=logger,
+                        label="llm",
+                    )
+                except RetryExhaustedError as exc:
+                    raise LLMTransportError(exc.attempts, exc.last_error) from exc
+            used += attempts
+            self.stats_retries += attempts - 1
+            if http_response.status_code != 200:
+                raise LLMHTTPStatusError(http_response.status_code, error_detail(http_response))
+            parsed = self._parse_response(http_response)
+            last_reasoning = parsed.reasoning
+            if parsed.tool_calls or (parsed.content is not None and parsed.content.strip()):
+                parsed.attempts = used
+                self.stats_calls += 1
+                if cache_key is not None:
+                    self._store_cache(cache_key, prompt_version, parsed)
+                return parsed
+            if used >= budget:
+                raise LLMEmptyContentError(
+                    f"LLM returned empty content after {used} attempt(s)", reasoning=last_reasoning
+                )
+            self.stats_retries += 1
+            logger.warning("llm returned empty content (attempt %d/%d); retrying", used, budget)
+            await asyncio.sleep(backoff_delay(used - 1, base=self._backoff_base))
+
+    def _parse_response(self, response: httpx.Response) -> LLMResponse:
+        try:
+            body: Any = response.json()
+        except (json.JSONDecodeError, ValueError) as exc:
+            raise LLMInvalidResponseError("gateway returned a non-JSON body") from exc
+        if not isinstance(body, dict):
+            raise LLMInvalidResponseError("gateway response is not a JSON object")
+        choices = body.get("choices")
+        if not isinstance(choices, list) or not choices:
+            raise LLMInvalidResponseError("gateway response has no choices")
+        first = choices[0]
+        if not isinstance(first, dict):
+            raise LLMInvalidResponseError("choice is not an object")
+        message = first.get("message")
+        if not isinstance(message, dict):
+            raise LLMInvalidResponseError("choice has no message object")
+        content_raw = message.get("content")
+        reasoning_raw = message.get("reasoning_content")
+        content = content_raw if isinstance(content_raw, str) else None
+        reasoning = reasoning_raw if isinstance(reasoning_raw, str) else None
+        finish = first.get("finish_reason")
+        return LLMResponse(
+            content=content,
+            reasoning=reasoning,
+            tool_calls=_parse_tool_calls(message.get("tool_calls")),
+            finish_reason=finish if isinstance(finish, str) else None,
+            model=str(body.get("model") or self._settings.llm_model),
+            usage=_parse_usage(body.get("usage")),
+            attempts=1,
+        )
+
+    def _store_cache(self, cache_key: str, prompt_version: str, response: LLMResponse) -> None:
+        if self._cache is None:
+            return
+        entry = LLMCacheEntry(
+            cache_key=cache_key,
+            model=self._settings.llm_model,
+            prompt_version=prompt_version,
+            response=response.model_dump(mode="json"),
+        )
+        self._cache.set(entry)
+
+    async def close(self) -> None:
+        """Close the underlying HTTP client (only when owned by this client)."""
+        if self._owns_client and not self._client.is_closed:
+            await self._client.aclose()
+
+    async def __aenter__(self) -> LLMClient:
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        await self.close()

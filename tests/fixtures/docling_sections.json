@@ -1,0 +1,163 @@
+{
+  "schema_name": "DoclingDocument",
+  "version": "1.12.0",
+  "name": "Synthetic Act Fixture",
+  "origin": {"mimetype": "application/pdf", "filename": "Income-Tax-Act-2025.pdf"},
+  "body": {
+    "self_ref": "#/body",
+    "children": [
+      {"$ref": "#/groups/0"},
+      {"$ref": "#/texts/1"},
+      {"$ref": "#/texts/3"},
+      {"$ref": "#/tables/0"},
+      {"$ref": "#/texts/4"},
+      {"$ref": "#/texts/2"},
+      {"$ref": "#/texts/5"},
+      {"$ref": "#/tables/1"},
+      {"$ref": "#/texts/6"},
+      {"$ref": "#/texts/7"},
+      {"$ref": "#/pictures/0"}
+    ]
+  },
+  "groups": [
+    {
+      "self_ref": "#/groups/0",
+      "label": "group",
+      "name": "front-matter",
+      "children": [{"$ref": "#/texts/0"}, {"$ref": "#/texts/1"}]
+    }
+  ],
+  "texts": [
+    {
+      "self_ref": "#/texts/0",
+      "label": "page_header",
+      "text": "Income-tax Act, 2025 [Sec 1-3]",
+      "prov": [{"page_no": 1, "bbox": {"l": 40.0, "t": 780.0, "r": 400.0, "b": 760.0}}]
+    },
+    {
+      "self_ref": "#/texts/1",
+      "label": "text",
+      "text": "Direct Taxes Committee\n\nCH. I\n[Sec 1-3]",
+      "prov": [{"page_no": 1, "bbox": {"l": 40.0, "t": 70.0, "r": 200.0, "b": 50.0}}]
+    },
+    {
+      "self_ref": "#/texts/2",
+      "label": "code",
+      "text": "PRELIMINARY Short title, extent and commencement. 1. (1) This Act may be called the Income-tax Act, 2025. (2) It extends to the whole of India. Direct Taxes Committee",
+      "prov": [{"page_no": 2, "bbox": {"l": 40.0, "t": 700.0, "r": 400.0, "b": 660.0}}]
+    },
+    {
+      "self_ref": "#/texts/3",
+      "label": "text",
+      "text": "Definitions. 2. (1) In this Act, unless the context otherwise requires— (a) \"assessee\" means a person by whom any tax is payable; (b) \"tax year\" means the twelve months beginning on 1st April.",
+      "prov": [{"page_no": 2, "bbox": {"l": 40.0, "t": 640.0, "r": 400.0, "b": 600.0}}]
+    },
+    {
+      "self_ref": "#/texts/4",
+      "label": "text",
+      "text": "123",
+      "prov": [{"page_no": 2, "bbox": {"l": 40.0, "t": 60.0, "r": 60.0, "b": 50.0}}]
+    },
+    {
+      "self_ref": "#/texts/5",
+      "label": "caption",
+      "text": "Tabular Mapping - Sections of the Income-tax Act, 2025 vis-a-vis Income-tax Act, 1961",
+      "prov": [{"page_no": 12, "bbox": {"l": 40.0, "t": 700.0, "r": 400.0, "b": 680.0}}]
+    },
+    {
+      "self_ref": "#/texts/6",
+      "label": "text",
+      "text": "Income from salaries. 3. (1) The income chargeable under the head \"Salaries\" shall be computed as follows.",
+      "prov": [{"page_no": 3, "bbox": {"l": 40.0, "t": 700.0, "r": 400.0, "b": 660.0}}]
+    },
+    {
+      "self_ref": "#/texts/7",
+      "label": "text",
+      "text": "...computed in a tax year. Income from other sources. 4. (1) Where any sum is received by the assessee from the employer, it shall be deemed to be income.",
+      "prov": [{"page_no": 3, "bbox": {"l": 40.0, "t": 640.0, "r": 400.0, "b": 600.0}}]
+    },
+    {
+      "self_ref": "#/texts/8",
+      "label": "footnote",
+      "text": "15 Rule 163, Income Tax Rules, 2026.",
+      "prov": [{"page_no": 3, "bbox": {"l": 40.0, "t": 80.0, "r": 200.0, "b": 70.0}}]
+    }
+  ],
+  "tables": [
+    {
+      "self_ref": "#/tables/0",
+      "label": "table",
+      "prov": [{"page_no": 12, "bbox": {"l": 40.0, "t": 640.0, "r": 400.0, "b": 60.0}}],
+      "captions": [{"$ref": "#/texts/5"}],
+      "data": {
+        "num_rows": 4,
+        "num_cols": 4,
+        "orientation": "rot_0",
+        "grid": [
+          [
+            {"text": "Chapters & Sections of the Income-tax Act, 2025"},
+            {"text": "Chapters & Sections of the Income-tax Act, 2025"},
+            {"text": "Page"},
+            {"text": "Parallel"}
+          ],
+          [
+            {"text": "Section No."},
+            {"text": "Chapter No., Chapter heading and Section heading"},
+            {"text": "No."},
+            {"text": "Section(s) of Income-tax Act, 1961"}
+          ],
+          [
+            {"text": "16"},
+            {"text": "Income from salary"},
+            {"text": "45"},
+            {"text": "17"}
+          ],
+          [
+            {"text": ""},
+            {"text": "Income from house property"},
+            {"text": "46"},
+            {"text": "22"}
+          ]
+        ]
+      }
+    },
+    {
+      "self_ref": "#/tables/1",
+      "label": "table",
+      "prov": [{"page_no": 13, "bbox": {"l": 40.0, "t": 640.0, "r": 400.0, "b": 60.0}}],
+      "data": {
+        "num_rows": 3,
+        "num_cols": 4,
+        "orientation": "rot_0",
+        "grid": [
+          [
+            {"text": ""},
+            {"text": ""},
+            {"text": "46"},
+            {"text": "22"}
+          ],
+          [
+            {"text": "17"},
+            {"text": "Income from capital gains"},
+            {"text": "47"},
+            {"text": "45"}
+          ],
+          [
+            {"text": "18"},
+            {"text": "Income from other sources"},
+            {"text": "48"},
+            {"text": "56"}
+          ]
+        ]
+      }
+    }
+  ],
+  "pictures": [{"self_ref": "#/pictures/0", "label": "picture"}],
+  "pages": {
+    "1": {"page_no": 1, "size": {"width": 612.0, "height": 792.0}},
+    "2": {"page_no": 2, "size": {"width": 612.0, "height": 792.0}},
+    "3": {"page_no": 3, "size": {"width": 612.0, "height": 792.0}},
+    "12": {"page_no": 12, "size": {"width": 612.0, "height": 792.0}},
+    "13": {"page_no": 13, "size": {"width": 612.0, "height": 792.0}}
+  }
+}

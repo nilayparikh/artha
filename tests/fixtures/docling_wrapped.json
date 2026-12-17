@@ -1,0 +1,6 @@
+{
+  "document": {
+    "json_content": "{\"schema_name\": \"DoclingDocument\", \"version\": \"1.12.0\", \"name\": \"Wrapped Fixture\", \"origin\": {\"mimetype\": \"application/pdf\", \"filename\": \"Income-Tax-Act-2025.pdf\"}, \"body\": {\"children\": [{\"$ref\": \"#/texts/0\"}]}, \"texts\": [{\"self_ref\": \"#/texts/0\", \"label\": \"text\", \"text\": \"Short title, extent and commencement. 1. (1) This Act may be called the Income-tax Act, 2025.\", \"prov\": [{\"page_no\": 1}]}]}",
+    "md_content": "# Income-tax Act, 2025\n\n## 1. Short title, extent and commencement\n\n(1) This Act may be called the Income-tax Act, 2025.\n"
+  }
+}

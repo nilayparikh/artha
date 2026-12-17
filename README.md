@@ -8,13 +8,14 @@ statutes: ICAI **Income-tax Act, 2025 / Income-tax Rules, 2026** compendiums and
 - End-to-end implementation blueprint / phases / STM / eval: [`PROPOSAL.md`](PROPOSAL.md)
 - Repository conventions, invariants & progress: [`AGENTS.md`](AGENTS.md)
 
-> **Status:** Phase 0 (bootstrap) + Phase 1 (Foundation) complete; architecture v3.1 adopted
-> (offline post-Docling bundles, dual-loop Learning + Serving agent, Short-Term Memory,
-> contextual retrieval, small-to-big hydration, `qwen3.8-flash-next`). Config, data models,
-> storage Protocols and the local backend (Chroma / NetworkX / SQLite FTS5 + registry/ledger/
-> sessions) are implemented with 132 offline tests. Feature modules (`clients/`, `documents/`,
-> `learning/`, `serving/`) are scaffolded but not yet implemented; `virtual-ca` CLI is a
-> placeholder until Phase 2+.
+> **Status:** Phases 0–2 complete; architecture v3.1 adopted (offline post-Docling bundles,
+> dual-loop Learning + Serving agent, Short-Term Memory, contextual retrieval, small-to-big
+> hydration, `qwen3.8-flash-next`). Config, data models, storage Protocols, the local backend
+> (Chroma / NetworkX / SQLite FTS5 + registry/ledger/sessions), the embeddings + LLM gateway
+> clients (retry/cache/JSON/tools), and the offline smart loader (raw/wrapped/Markdown bundles,
+> furniture stripping, table pre-parser, baseline section segmenter) are implemented with 214
+> offline tests. `learning/` and `serving/` are scaffolded but not yet implemented; the
+> `virtual-ca` CLI is a placeholder until Phase 4.
 
 ## Architecture at a glance
 
@@ -120,9 +121,10 @@ virtual-ca/
 │   ├── cli.py               # console entry point (bootstrap stub)
 │   ├── py.typed
 │   ├── config.py, models.py # config + Pydantic models              (Phase 1 ✅)
-│   ├── clients/             # embeddings.py, llm.py                  (Phase 2)
+│   ├── clients/             # embeddings.py, llm.py (+ _http.py)    (Phase 2 ✅)
 │   ├── prompts/             # 6 versioned prompt templates           (Phase 4-5)
-│   ├── documents/           # loader, formats, tables, segmentation, normalize (Phase 2-3)
+│   ├── documents/           # loader.py, formats.py, furniture.py, tables.py,
+│   │                        # segmentation.py (Phase 2 ✅); normalize.py (Phase 3)
 │   ├── learning/            # extractors, Learning Agent (3 prompts), validator, (Phase 3-4)
 │   │                        # memory committer, ledger
 │   ├── serving/             # analyzer, RRF, retrieval, STM, tools, verifier, (Phase 5)
@@ -133,9 +135,10 @@ virtual-ca/
 │       └── postgres/        # pool hook, pgvector, AGE, PG FTS      (Phase 7)
 └── tests/
     ├── contracts/           # backend-agnostic storage contract suites (Phase 1 ✅; Phase 7 reuse)
-    ├── unit/                # offline tests (EphemeralClient, in-memory NX, sqlite :memory:)
-    ├── integration/         # local-bundle/live/Docker tests
-    ├── fixtures/            # synthetic/trimmed Docling JSON fixtures
+    ├── unit/                # offline tests (EphemeralClient, in-memory NX, sqlite :memory:,
+    │                        # httpx MockTransport for clients, documents suites)
+    ├── integration/         # env-gated live smoke + skipped-if-absent reference-bundle regression
+    ├── fixtures/            # synthetic Docling/wrapped/Markdown fixtures + metadata.json
     └── eval/                # golden queries + expected citations/mappings (Phase 6)
 ```
 
@@ -155,7 +158,7 @@ virtual-ca/
 
 - [x] **Phase 0** — Project bootstrap: packaging, tooling configs, package/test/data layout, docs
 - [x] **Phase 1** — Foundation: config, models, storage Protocols, local backend (Chroma / NetworkX / SQLite FTS5 + registry/ledger/STM tables)
-- [ ] **Phase 2** — Clients (embeddings + LLM with cache/retry/JSON/tools) + offline smart bundle loader + table pre-parser
+- [x] **Phase 2** — Clients (embeddings + LLM with cache/retry/JSON/tools) + offline smart bundle loader + table pre-parser + baseline segmenter
 - [ ] **Phase 3** — Deterministic Learning core: table state machine, UID normalization, hierarchy segmentation, graph/link extraction, ledger
 - [ ] **Phase 4** — Lean Learning Agent (3 prompts) + validation gate + contextual embeddings + LTM commit + `learn` CLI
 - [ ] **Phase 5 (MVP)** — Lean Serving + STM: RRF + soft boost, small-to-big hydration, tools, Serving Agent, deterministic verifier, CLI `query`/`ask`/`chat`/`stats`; golden eval Hit@8 ≥ 0.90 gate

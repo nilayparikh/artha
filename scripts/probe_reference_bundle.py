@@ -1,0 +1,42 @@
+"""Local probe: load the reference bundle and measure Phase 2 acceptance."""
+
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+from virtual_ca.documents.loader import SourceBundleLoader
+from virtual_ca.documents.segmentation import segment_sections
+from virtual_ca.documents.tables import build_manifests
+
+BUNDLE = Path("data/examples/income-tax-act-2025-india/Income-Tax-Act-2025.json")
+
+start = time.time()
+doc = SourceBundleLoader().load_file(BUNDLE)
+print(f"load: {time.time() - start:.1f}s  blocks={len(doc.blocks)}")
+print(f"tables={sum(1 for b in doc.blocks if b.kind == 'table')}  pages={doc.page_count}")
+joined = "\n".join(b.text or "" for b in doc.blocks)
+print(
+    "furniture residual:",
+    {
+        "Direct Taxes Committee": joined.count("Direct Taxes Committee"),
+        "[Sec": joined.count("[Sec"),
+        "CH.": joined.count("CH."),
+    },
+)
+print("warnings:", doc.warnings[:6])
+manifests = build_manifests(doc)
+print(
+    f"manifests={len(manifests)}  mapping_guess="
+    f"{sum(1 for m in manifests if m.classification == 'comparative_mapping_table')}"
+)
+start = time.time()
+result = segment_sections(doc.blocks, expected=range(1, 537))
+print(f"segment: {time.time() - start:.1f}s  sections={len(result.sections)}")
+if result.sections:
+    print(
+        f"first=[{result.sections[0].section_id} {result.sections[0].title[:50]!r}] "
+        f"last=[{result.sections[-1].section_id} {result.sections[-1].title[:50]!r}]"
+    )
+for warning in result.warnings:
+    print("warning:", warning[:140])

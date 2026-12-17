@@ -1,0 +1,12 @@
+{
+  "statute_code": "ITA_2025",
+  "statute_name": "Income-tax Act, 2025",
+  "year": 2025,
+  "status": "in_force",
+  "effective_from": "2026-04-01",
+  "doc_type": "act_compendium",
+  "edition": "2nd ed. (fixture)",
+  "mapping_direction": "ITA_2025->ITA_1961",
+  "statute_aliases": ["Act 30 of 2025"],
+  "custom_field": "stored in extra"
+}

@@ -50,9 +50,34 @@ strictly grounded answering with citations.
   `sessions.db`), `factory.py` (`create_storage`/`create_local_storage`; postgres raises
   NotImplementedError until Phase 7). 132 tests green (backend-agnostic contract suites in
   `tests/contracts/` reusable for Postgres parity); ruff/mypy-strict clean; coverage 95%.
-- **Next up: Phase 2 (Clients + Offline Smart Loader)** — embeddings/LLM clients
-  (retry/cache/JSON/tools, `MockTransport` tests), bundle loader + formats + furniture strip,
-  table pre-parser/`TableManifest`, baseline segmenter, trimmed fixtures from the reference bundle.
+- **Phase 2 — Clients + Offline Smart Loader: complete.** `clients/` — `embeddings.py`
+  (batched qwen3-embedding-4b, strict 2,560-dim validation, instruction-aware query format,
+  retry/backoff incl. `Retry-After`) and `llm.py` (chat/JSON-mode/JSON-schema/tools,
+  `reasoning_content` kept separate from `content`, empty-content budget retry,
+  `Retry-After`-aware retry/backoff, `LLM_CONCURRENCY` semaphore, temperature-0-only content-hash
+  cache via the `LLMCache` protocol keyed by SHA-256(model, prompt_version, request), token-usage
+  mapping incl. `cached_tokens`, call/cache/retry stats) + shared `_http.py` retry helper.
+  `documents/` — `formats.py` (raw/wrapped/Markdown detection, bounded recursive unwrap of
+  `json_content` strings, statute inference from filename/origin/cover with `ITA_2025`/
+  `ITA_1961`/`ITR_2026`/`ITR_1962` patterns, `metadata.json` with unknown keys → `extra`),
+  `furniture.py` (reference-bundle running-header/footer/page-number patterns),
+  `tables.py` (span-expanding grid builder from `data.grid`/`data.table_cells`, `TableManifest`
+  with header/first rows + column signature, deterministic classification guess), `segmentation.py`
+  (baseline run-in section splitter: title-before-number + line-lead number-first patterns,
+  banned-word cross-reference rejection, `(1)`-lookahead, greedy expected-sequence alignment
+  with first-in-position selection + missing-coverage report), `loader.py` (`SourceBundleLoader`:
+  `body.children` reading order with group recursion (incl. `form_area`/`list`/
+  `key_value_area` groups and `document_index` tables), furniture stripping, SHA-256
+  fingerprint → `doc_id`, sibling/`.md` + wrapped `md_content` attachment, directory dedup).
+  214 tests green (incl. 3 skipped-if-absent reference-bundle regressions: 910 pages, 303/303
+  tables, furniture residuals 0, baseline segmentation 468/536 sections with first=1/last=536);
+  env-gated live smoke (`VIRTUAL_CA_LIVE=1`) verified against barsana; ruff/mypy-strict clean;
+  coverage 93%.
+- **Next up: Phase 3 (Deterministic Learning Core)** — table/row state machine (row typing,
+  header state, cross-page carry-over, spans, repairs, mapping types), normalization/UIDs,
+  full hierarchy segmentation (provisos/explanations/chapters/schedules/rules/forms/footnotes),
+  deterministic extractors (`MAPS_FROM`, `CROSS_REFERENCES`, `IMPLEMENTED_BY`, `PRESCRIBES`,
+  `AMENDED_BY`, stubs), chunk drafts, ledger, `learn --llm off`.
 - Docker daemon was not running at last check; Postgres/AGE stack must be verified once available.
 - `.env` exists locally (git-ignored) and holds the gateway key (`EMBEDDING_API_KEY`).
 - Barsana probes (live): `POST /gomodel/v1/chat/completions` with `qwen3.8-flash-next` works (200;
@@ -66,7 +91,8 @@ strictly grounded answering with citations.
 
 - Platform: Windows (PowerShell). Interpreter: repo-local `.venv` — Python 3.10.11.
 - Always prefer `.\.venv\Scripts\python.exe` (or activate `.venv`); do not rely on global `python`.
-- Git repo on branch `master` (initialised by user). `.env` and `.venv/` are git-ignored.
+- Git repo on branch `main` with remote `origin` (branch renamed from `master` by user; pushes are
+  user-controlled — commits are local unless asked). `.env` and `.venv/` are git-ignored.
 - Package uses `src/` layout, Hatchling build backend, package `virtual_ca`, dist name `virtual-ca`.
 - Optional extras: `dev` (pytest, pytest-asyncio, pytest-cov, mypy, ruff, pre-commit) and
   `postgres` (`psycopg[binary,pool]`, `pgvector`).
@@ -112,9 +138,10 @@ virtual-ca/
 │   ├── config.py            # pydantic-settings, all v3.1 envs (Phase 1 ✅)
 │   ├── models.py            # SourceDocument/Table, Chunk, Graph, Applicability, MemoryNote,
 │   │                        # Query/Answer/Verification, STM, registry/ledger (Phase 1 ✅)
-│   ├── clients/             # embeddings.py, llm.py (Phase 2)
+│   ├── clients/             # embeddings.py, llm.py + _http.py retry helper (Phase 2 ✅)
 │   ├── prompts/             # 6 versioned prompt templates + hashes (Phase 4-5)
-│   ├── documents/           # loader, formats, tables, segmentation, normalize (Phase 2-3)
+│   ├── documents/           # loader.py, formats.py, furniture.py, tables.py,
+│   │                        # segmentation.py (Phase 2 ✅); normalize.py (Phase 3)
 │   ├── learning/            # agent, extractors, enrichment (3 prompts), validator, (Phase 3-4)
 │   │                        # memory committer, ledger
 │   ├── serving/             # analyzer, rrf, retrieval, stm, tools, verifier, (Phase 5)
@@ -125,9 +152,12 @@ virtual-ca/
 │       └── postgres/        # pool, pgvector, AGE, PG FTS, sessions (Phase 7)
 └── tests/
     ├── contracts/           # backend-agnostic contract suites (Phase 1 ✅; reused in Phase 7)
-    ├── unit/                # offline tests: config, models, storage contracts/persistence/factory
-    ├── integration/         # local-bundle/live/Docker service tests
-    ├── fixtures/            # tracked synthetic/trimmed DoclingDocument JSON fixtures
+    ├── unit/                # offline tests: config, models, storage contracts/persistence/factory,
+    │                        # clients (MockTransport), documents (loader/formats/furniture/
+    │                        # tables/segmentation)
+    ├── integration/         # env-gated live smoke (VIRTUAL_CA_LIVE=1) + skipped-if-absent
+    │                        # reference-bundle regression
+    ├── fixtures/            # tracked synthetic Docling/wrapped/Markdown fixtures + metadata.json
     └── eval/                # golden queries + expected citations/mappings (Phase 6)
 ```
 
@@ -458,13 +488,72 @@ by Finance Act, 2026; Act 30 of 2025; in force 1-Apr-2026). Git-ignored; 253.9 M
     subclasses (Postgres parity reuse); persistence tests (graph.json atomic layout, SQLite +
     Chroma reopen); config/models tests. `ruff check`, `ruff format --check`, `mypy` clean;
     coverage 95% (Phase 1 modules 84–100%).
+- **2026-12-17 — Phase 2 (Clients + Offline Smart Loader) complete**
+  - `clients/_http.py`: shared `post_json_with_retry` (retryable statuses {429,500,502,503,504},
+    `Retry-After`-aware backoff with jitter, transport-error retries, bounded attempts) +
+    `error_detail`/`backoff_delay` helpers.
+  - `clients/embeddings.py`: `EmbeddingsClient` — batched (`EMBEDDING_BATCH_SIZE`), strict
+    count + 2,560-dim + numeric validation per response, Qwen3 query format
+    (`Instruct: <instruction>\nQuery: <q>`), Bearer auth from `EMBEDDING_API_KEY`, owned/injected
+    `httpx.AsyncClient` lifecycle, typed errors (`EmbeddingsHTTPStatusError` /
+    `EmbeddingsTransportError` / `EmbeddingsResponseError`).
+  - `clients/llm.py`: `LLMClient` — chat with JSON mode / JSON schema (`response_format`),
+    tool-call parsing into validated `ToolCall` models, `reasoning_content` kept strictly
+    separate from `content` (never returned as answer), empty-content budget retries raising
+    `LLMEmptyContentError(reasoning=...)` on exhaustion, `LLM_CONCURRENCY` semaphore around
+    network calls, temperature-0-only cache via `LLMCache` protocol (key = SHA-256 of
+    canonical `{model, prompt_version, request}`), usage mapping incl.
+    `prompt_tokens_details.cached_tokens`, `stats_calls/cache_hits/retries` + `reset_stats()`.
+  - `documents/formats.py`: `detect_format` (raw Docling v1.x / wrapped / Markdown),
+    `unwrap_docling` (bounded depth-5 recursive unwrap incl. JSON-string `json_content` +
+    `md_content` extraction), `infer_metadata` (filename → origin.name → cover content, 4
+    statute patterns), `load_metadata_json` (unknown keys stored in `BundleMetadata.extra`).
+  - `documents/furniture.py`: reference-bundle patterns (`Direct Taxes Committee`,
+    `[Sec ...]`, standalone `CH. ...`, `Income-tax Act, 2025 [Sec ...]` running titles),
+    leading/trailing standalone page-number lines, page-number-only detection, Markdown
+    image-ref stripping.
+  - `documents/tables.py`: `build_grid` (prefers expanded `data.grid`; falls back to
+    `data.table_cells` with span filling), `build_table_manifest` (shape, header rows via
+    keyword/data-row heuristics, first 3 rows, column signature, caption/heading), deterministic
+    `guess_classification` (mapping via caption/4-col shape, toc/rate/form keywords),
+    `build_manifests(doc)` with nearest preceding text block as heading (caption label → caption).
+  - `documents/segmentation.py`: baseline run-in splitter — title-before-number regex with
+    `(1)`-or-capital lookahead, line-lead number-first regex for TOC/Markdown headings,
+    banned-word title rejection (`section/rule/chapter/...` kills cross-reference phrases),
+    no-title `N. (1)` fallback, greedy expected-sequence alignment (first in-position candidate
+    wins; schedule-list/TOC noise skipped), duplicate/out-of-sequence + missing-coverage warnings.
+  - `documents/loader.py`: `SourceBundleLoader` — `body.children` reading order with group
+    recursion (Docling labels `form_area`/`list`/`key_value_area`), `seen` dedup by `self_ref`,
+    picture refs silently ignored, `_is_table_item` by label or `data.grid`/`table_cells`
+    (catches `document_index` tables), furniture strip + skip counters in `SourceDocument.warnings`,
+    SHA-256 fingerprint → `doc_id = sha256[:16]`, page count = `len(pages)` else max prov page,
+    sibling `.md` / wrapped `md_content` attachment, Markdown fallback (heading-led text blocks +
+    pipe tables, no page numbers), directory dedup by SHA-256.
+  - Fixtures (tracked, synthetic): `docling_sections.json` (shuffled `body.children` order,
+    multi-page mapping tables with headerless continuation rows, furniture-labeled blocks,
+    code-mislabeled prose, group + picture refs), `docling_wrapped.json` (string `json_content`
+    + `md_content`), `markdown_only.md` (ATX headings + pipe table + image ref),
+    `metadata.json` (with `custom_field` → `extra`).
+  - Tests: 83 new (214 total, 2 live-skipped) — `MockTransport` client suites (JSON mode,
+    `reasoning_content` separation, empty-content retry/exhaustion, tools round-trip +
+    malformed args, cache hits/keys/temperature-0-only, 429+`Retry-After`, concurrency semaphore
+    in-flight cap, usage mapping, stats reset, owned/injected close semantics) and documents
+    suites (formats/unwrap/inference, furniture, loader reading-order/furniture/dedup/pages/
+    markdown, grids/spans/manifests/classification, segmentation incl. duplicates, cross-ref
+    rejection, non-monotonic, markdown fixture); `tests/integration/test_live_clients.py`
+    (`VIRTUAL_CA_LIVE=1` gate — verified against barsana: 2,560-dim embeddings + LLM JSON mode)
+    and `tests/integration/test_reference_bundle.py` (skipped-if-absent: 910 pages, 303/303
+    tables, furniture residuals 0, baseline segmentation 468/536 first=1/last=536).
+  - `scripts/probe_reference_bundle.py`: local regression probe (load/manifests/segmentation
+    report). `ruff check`, `ruff format --check`, `mypy` strict clean; coverage 93% (Phase 2
+    modules 81–100%).
 
 ## Phase checklist
 
 - [x] **Phase 0** — Project bootstrap (packaging, tooling configs, directory layout, docs, data folder)
 - [x] **Architecture v3.1** — Offline dual-loop Learning/Serving design + six review fixes folded into docs/env
 - [x] **Phase 1** — Foundation: config (v3.1 envs), models, storage Protocols, local backend (Chroma/NetworkX/SQLite FTS + registry/ledger/STM tables) + tests
-- [ ] **Phase 2** — Clients (embeddings + LLM: retry/cache/JSON/tools) + offline smart bundle loader + table pre-parser + fixtures/tests
+- [x] **Phase 2** — Clients (embeddings + LLM: retry/cache/JSON/tools) + offline smart bundle loader + table pre-parser + baseline segmenter + fixtures/tests
 - [ ] **Phase 3** — Deterministic Learning core: table state machine, UID normalization, hierarchy segmentation (provisos/explanations), extractors (`MAPS_FROM`, xrefs, rules/forms, amendments, stubs), ledger, `learn --llm off`
 - [ ] **Phase 4** — Lean Learning Agent (3 prompts) + validation gate + contextual embeddings + LTM commit + `learn` CLI (auto/off/full, dry-run, budget)
 - [ ] **Phase 5 — MVP** — Lean Serving + STM: deterministic prep, RRF + soft boost + 1-hop expansion + small-to-big hydration, tools, Serving Agent, deterministic verifier + conditional repair, `session_updater_v1`, CLI `query`/`ask`/`chat`/`stats`; golden eval Hit@8 ≥ 0.90 gate
