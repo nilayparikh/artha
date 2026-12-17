@@ -426,6 +426,7 @@ class MemoryNote(_Model):
         """Convert the note into its unified retrieval-unit representation."""
         entity_type: EntityType = "table_fact" if self.kind == "table_fact" else "memory_note"
         metadata = ChunkMetadata(
+            context_header=self.title,
             source_uids=list(self.source_uids),
             memory_kind=self.kind,
             applicability=self.applicability or Applicability(),

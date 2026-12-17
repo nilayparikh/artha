@@ -656,7 +656,7 @@ footnotes); deterministic extractors (`MAPS_FROM`, `CROSS_REFERENCES`, `IMPLEMEN
 **Accept:** reference-bundle assertions pass; deterministic graph + chunks built; idempotent re-run
 0 net changes.
 
-### Phase 4 — Lean Learning Agent + LTM Commit (≈2–3 days) — *(unified 3-prompt learning)*
+### Phase 4 — Lean Learning Agent + LTM Commit (≈2–3 days) — *(unified 3-prompt learning)* ✅ (done)
 
 `table_classifier_v1` (batched), `table_facts_v1`, `section_enricher_v1` (1 unified call/section:
 context header + applicability + concepts + implicit links + summary); validator (all gates);

@@ -6,6 +6,7 @@ import pytest
 
 from virtual_ca.documents.normalize import (
     concept_uid,
+    is_concept_uid,
     is_roman,
     make_uid,
     normalize_section_id,
@@ -28,6 +29,11 @@ def test_make_and_parse_uid() -> None:
         make_uid("ITA_2025", "NOPE", "1")
     assert statute_uid("ITA_2025") == "ITA_2025:STATUTE:ITA_2025"
     assert concept_uid("slab") == "CONCEPT:slab"
+    assert is_concept_uid("CONCEPT:slab") is True
+    assert is_concept_uid("CONCEPT:exempt-income") is True
+    assert is_concept_uid("CONCEPT:Bad") is False
+    assert is_concept_uid("CONCEPT:x") is False
+    assert is_concept_uid("ITA_2025:SEC:1") is False
 
 
 def test_normalize_section_id_variants() -> None:

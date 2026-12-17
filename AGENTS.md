@@ -113,10 +113,38 @@ only network dependency.
   excluded**, 493/536 body-section anchors with the rest reported, ~3,900 chunks, ~3,800
   nodes/~6,100 edges, **0 rejected proposals**, idempotent. 253 tests green; ruff/mypy-strict
   clean; coverage 93%.
-- **Next up: Phase 4 (Lean Learning Agent + LTM Commit)** — `table_classifier_v1` (batched
-  ≤10), `table_facts_v1`, `section_enricher_v1` (1 unified call/section) prompts, LLM proposal
-  validation gates, contextual embedding batches + Chroma commit, review queue, `learn` CLI
-  `--llm auto|full`, budget cap (`LLM_MAX_CALLS_PER_DOC=1500`), `--dry-run` parity.
+- **Phase 4 — Lean Learning Agent + LTM Commit: complete.** `prompts/` registry (`PromptTemplate`
+  with SHA-256 content hashes; 3 learning prompts `table_classifier_v1`, `table_facts_v1`,
+  `section_enricher_v1`; `learning_prompts_version()` feeds run signatures/cache invalidation);
+  `learning/proposals.py` strict Pydantic LLM schemas (extra fields forbidden, enums/bounds,
+  `ApplicabilityProposal` → `Applicability`); `learning/validator.py` extended (`ProposalValidator`
+  gates: taxonomy/enum, distinct in-range column roles, legal direction, deterministic UID forms
+  only, normalized evidence quotes ≥12 chars, numeric grounding for table facts, Rule/Form
+  identifier grounding; Concept UID allowance); `learning/enrichment.py` (`LearningEnricher`:
+  batched ≤10 table classification with heuristic fallback + column-role-aware mapping parse,
+  rate/slab + compliance/form `table_facts_v1` with 40-row chunking, Rule/Form stubs +
+  `PRESCRIBES` edges + `SUMMARIZES`, unified `section_enricher_v1` with oversized-section
+  sub-unit splitting/merging, contextual headers, applicability boolean flags, Concept vertices
+  + `TAGGED_WITH`, implicit `CROSS_REFERENCES` (stub targets, deterministic wins), `APPLIES_TO`
+  facet concepts, `summary`/`mapping_explanation`/`table_fact` `MemoryNote`s, review-queue audit,
+  LLM error → `partial`, budget hard stop → `budget_exhausted`); `learning/committer.py`
+  contextual embedding batches (`context_header\n title\n statute_code\n markdown_content`,
+  L2-normalize, 64-chunk slices, Chroma upsert, delete-by-doc reconcile, embedding failure
+  degradation); `LearningAgent` modes off/auto/full (`auto` skips short/boilerplate sections,
+  `full` enriches all + bypasses cache), signature skip (SHA-256 + mode/model/prompt hash = 0
+  LLM calls; forced re-learn served from LLM cache), budget `max(cap, sections + tables + 50)`,
+  dry-run parity; `cli.py`: `learn` (`--llm` defaults to `LEARN_LLM_MODE`,
+  `--limit-sections`, `--report` JSON) + `review [--json]`; `scripts/learn_reference_bundle.py`
+  offline synthetic embedder. Live barsana verification: hierarchy fixture `--llm auto --dry-run`
+  (2/2 sections, 0 rejects) and committed run (12 vectors, unchanged skip); synthetic
+  rate/compliance table doc (2 classified, 5 facts, 4 links, 9 notes, 0 rejects). **301 tests**
+  green (2 live-skipped), reference-bundle deterministic regression unchanged, plus auto
+  dry-run limited (233 tables in 24 batches, 3 sections); ruff/format/mypy-strict clean;
+  coverage 92%.
+- **Next up: Phase 5 (Lean Serving + STM, MVP)** — deterministic citation extraction, RRF +
+  soft applicability boost, graph traversal + 1-hop expansion, small-to-big hydration, authority
+  context assembly, STM sessions, 4 tools, Serving Agent bounded loop, deterministic verifier +
+  conditional repair, `session_updater_v1`, CLI `query`/`ask`/`chat`/`stats`; golden eval.
 - `.env` exists locally (git-ignored) and holds the gateway key (`EMBEDDING_API_KEY`).
 - Barsana probes (live): `POST /gomodel/v1/chat/completions` with `qwen3.8-flash-next` works (200;
   returns `content` + `reasoning_content`; JSON mode works); `/gomodel/v1/models` lists it with
@@ -173,17 +201,19 @@ virtual-ca/
 │   ├── __init__.py          # `__version__`
 │   ├── py.typed
 │   ├── cli.py               # learn <bundle> [--statute] [--llm off|auto|full] [--force]
-│   │                        # [--dry-run]; version (Phase 3 ✅; query/ask/chat Phase 5)
+│   │                        # [--dry-run] [--limit-sections N] [--report PATH];
+│   │                        # review [--json]; version (Phase 4 ✅; query/ask/chat Phase 5)
 │   ├── config.py            # pydantic-settings, all v3.2 envs (Phase 1 ✅; v3.2 local-only)
 │   ├── models.py            # SourceDocument/Table, Chunk, Graph, Applicability, MemoryNote,
 │   │                        # Query/Answer/Verification, STM, registry/ledger (Phase 1 ✅)
 │   ├── clients/             # embeddings.py, llm.py + _http.py retry helper (Phase 2 ✅)
-│   ├── prompts/             # 6 versioned prompt templates + hashes (Phase 4-5)
+│   ├── prompts/             # registry.py (versioned templates + SHA-256 hashes),
+│   │                        # learning.py (3 learning prompts) (Phase 4 ✅; serving Phase 5)
 │   ├── documents/           # loader.py, formats.py, furniture.py, tables.py,
 │   │                        # segmentation.py (Phase 2 ✅); normalize.py (UID scheme),
-│   │                        # mapping_tables.py (row state machine) (Phase 3 ✅)
-│   ├── learning/            # agent.py, extractors.py, chunks.py, validator.py,
-│   │                        # committer.py (Phase 3 ✅); prompts/enrichment (Phase 4)
+│   │                        # mapping_tables.py (row state machine, column roles) (Phase 3 ✅)
+│   ├── learning/            # agent.py, extractors.py, chunks.py, committer.py (Phase 3 ✅);
+│   │                        # proposals.py, enrichment.py, validator.py (Phase 4 ✅)
 │   ├── serving/             # analyzer, rrf, retrieval, stm, tools, verifier, (Phase 5)
 │   │                        # agent, context
 │   └── storage/             # protocols.py, factory.py (Phase 1 ✅; local-only in v3.2)
@@ -191,12 +221,14 @@ virtual-ca/
 │                            # registry.py, ledger.py, llm_cache.py, sessions.py (Phase 1 ✅)
 └── tests/
     ├── contracts/           # backend-agnostic contract suites (Phase 1 ✅)
-    ├── unit/                # offline tests: config, models, storage contracts/persistence/factory,
-    │                        # clients (MockTransport), documents (loader/formats/furniture/
-    │                        # tables/normalize/mapping-tables/segmentation), learning
-    │                        # (extractors/validator/agent), cli (learn --dry-run)
+    ├── unit/                # offline tests: config, models, prompts, storage contracts/
+    │                        # persistence/factory, clients (MockTransport), documents (loader/
+    │                        # formats/furniture/tables/normalize/mapping-tables/segmentation),
+    │                        # learning (extractors/validator/proposal gates/agent/enrichment/
+    │                        # helpers), cli (learn/review)
     ├── integration/         # env-gated live smoke (VIRTUAL_CA_LIVE=1) + skipped-if-absent
-    │                        # reference-bundle regression (Phase 2 loads + Phase 3 learn)
+    │                        # reference-bundle regression (Phase 2 loads + Phase 3 learn +
+    │                        # Phase 4 auto dry-run limited)
     ├── fixtures/            # tracked synthetic Docling/wrapped/Markdown fixtures + metadata.json
     │                        # + mapping-glitch and hierarchy fixtures (Phase 3)
     └── eval/                # golden queries + expected citations/mappings (Phase 6)
@@ -215,7 +247,8 @@ virtual-ca/
 - Embeddings: `EMBEDDING_API_URL=http://barsana/gomodel/v1/embeddings`, model
   `qwen3-embedding-4b`, 2,560 dims validated per response. Query embedding uses Qwen3
   instruction-aware format (`Instruct: <EMBEDDING_QUERY_INSTRUCTION>\nQuery: <query>`); documents
-  embed `title + statute_code + markdown_content` without instruction.
+  embed `context_header + title + statute_code + markdown_content` without instruction
+  (contextual retrieval header; deterministic template fallback when LLM off).
 - LLM: `LLM_BASE_URL=http://barsana/gomodel/v1`, model `qwen3.8-flash-next`, OpenAI-compatible
   `/chat/completions`. Responses include `content` and `reasoning_content` — never store or return
   reasoning traces as memory/answer; handle empty `content` (token budget). Use structured/JSON
@@ -666,6 +699,58 @@ by Finance Act, 2026; Act 30 of 2025; in force 1-Apr-2026). Git-ignored; 253.9 M
     contract suite docstrings now "every adapter must pass this suite". Docs bumped to **v3.2**
     (`ARCHITECTURE.md`, `PROPOSAL.md`, `README.md`, this file); Phase 7 deleted (full = Phases
     1–6).
+- **2026-12-17 — Phase 4: Lean Learning Agent + LTM Commit complete**
+  - `prompts/`: registry (`PromptTemplate` name/version/SHA-256 hash; `registry_version`),
+    learning prompts `table_classifier_v1` (batch ≤10), `table_facts_v1`, `section_enricher_v1`;
+    combined `learning_prompts_version()` stored as run `prompt_version` (prompt edits invalidate
+    unchanged-skip signatures; cache keys include full prompt payloads).
+  - `learning/proposals.py`: strict Pydantic outputs (`ColumnRoles`,
+    `TableClassificationProposal`/`TableClassifierResponse`, `ApplicabilityProposal`,
+    `TableLinkProposal`, `TableFactProposal`/`TableFactsResponse`, `ConceptProposal`,
+    `ImplicitLinkProposal`, `SectionEnrichmentResponse`) + `applicability_from_proposal`,
+    `slugify`/`concept_slug`.
+  - `learning/validator.py`: `ProposalValidator` gates — taxonomy/confidence/legal direction,
+    distinct valid in-range column roles (mapping requires new_col+old_col), normalized evidence
+    quotes (NFKC/whitespace/casefold, min 12 chars or source length), numeric grounding of table
+    facts against cells/heading/caption, Rule/Form identifier normalization + source grounding,
+    deterministic UID resolution for implicit links (free-form/unknown-statute/self rejected),
+    concept UID validation in deterministic commit gate.
+  - `documents/mapping_tables.py`: `_apply_column_roles` reorders grids into canonical
+    `[new, title, page, old]` using validated LLM column roles before the row state machine.
+  - `learning/enrichment.py`: `EnrichmentBudget` (non-cached calls only; `set_limit` exact
+    effective budget; cache hits free), `LearningEnricher` stages with audit items/review queue:
+    table classification batches updating manifests (low confidence keeps heuristic + review),
+    table facts with 40-row chunking (numeric/evidence gates; `MemoryNote` table_fact +
+    `SUMMARIZES` + `APPLIES_TO` facets; Rule/Form stub nodes + `SUMMARIZES` + `PRESCRIBES`),
+    section enrichment (auto skips `<120` chars or short-title/commencement/repeal/savings
+    titles; full enriches all; oversized text split at sub-unit boundaries and merged;
+    context_header + applicability + concepts + implicit links + summary/mapping_explanation
+    with `MemoryNote` nodes/edges, double evidence validation, reject/review logging),
+    `merge_section_responses`, applicability facet concepts
+    (`taxpayer-*`, `regime-*`, `assessment-year-*`, `tax-year-*`, `statute-year-*`),
+    `effective_budget_limit`, `estimate_cost_usd`, `select_uncertain_tables`.
+  - `learning/committer.py`: `embedding_text` (contextual header + title + statute + markdown),
+    `l2_normalize`, slice-wise async embed→Chroma upsert (64 chunks), `delete_by_doc` vector
+    reconciliation under `force`/signature-change, graceful embedding-failure warning.
+  - `learning/agent.py`: `LearningAgent` modes off/auto/full, lazy/injected LLM + embeddings
+    clients, signature skip (completed run + mode/model/prompt version match ⇒ 0 calls),
+    re-learn reconciliation, budget exhaustion/partial run statuses + resumable cache,
+    ledger token usage/cost/finish status, `limit_sections`, `LearningReport` extensions.
+  - `cli.py`: `--llm` defaults to `LEARN_LLM_MODE`, `--limit-sections`, `--report` JSON,
+    `review [--json]`; `learning/__init__.py` exports; `scripts/learn_reference_bundle.py`
+    offline synthetic embedder + vector count checks.
+  - Tests: +51 (301 total) — prompts registry, proposal schema/gate unit tests (bad schema/
+    direction/roles/numeric/evidence/UID/link rules), enrichment helpers (batching selection,
+    section split/merge, facets, cost/budget, embedding text/L2), enrichment end-to-end
+    (auto/full modes, metadata/flags/notes/concepts/implicit links/applicability/PRESCRIBES,
+    FTS+vector retrievability, unchanged skip + forced cache-only re-learn, dry-run parity,
+    classifier batch ≤10, validation/low-confidence rejections + review queue, JSON/schema/LLM/
+    embedding failure handling, budget exhaustion + cached resume, 40-row table chunking,
+    link/fact gate failures), mapping column-role reorder, review CLI/report/limit flags;
+    reference-bundle auto dry-run limited proves 233 tables in 24 batches + 3 sections on the
+    real 910-page bundle. Live barsana checks passed (hierarchy fixture auto dry-run + committed
+    vectors + unchanged skip; synthetic table doc: 2 classified, 5 facts, 4 links, 9 notes,
+    0 rejects). `ruff`, format, `mypy` strict clean; **301 passed, 2 skipped**; coverage 92%.
 
 ## Phase checklist
 
@@ -675,6 +760,6 @@ by Finance Act, 2026; Act 30 of 2025; in force 1-Apr-2026). Git-ignored; 253.9 M
 - [x] **Phase 1** — Foundation: config (v3.2 envs), models, storage Protocols, local backend (Chroma/NetworkX/SQLite FTS + registry/ledger/STM tables) + tests
 - [x] **Phase 2** — Clients (embeddings + LLM: retry/cache/JSON/tools) + offline smart bundle loader + table pre-parser + baseline segmenter + fixtures/tests
 - [x] **Phase 3** — Deterministic Learning core: table state machine, UID normalization, hierarchy segmentation (provisos/explanations), extractors (`MAPS_FROM`, xrefs, rules/forms, amendments, stubs), ledger, `learn --llm off`
-- [ ] **Phase 4** — Lean Learning Agent (3 prompts) + validation gate + contextual embeddings + LTM commit + `learn` CLI (auto/off/full, dry-run, budget)
+- [x] **Phase 4** — Lean Learning Agent (3 prompts) + validation gate + contextual embeddings + LTM commit + `learn` CLI (auto/off/full, dry-run, budget)
 - [ ] **Phase 5 — MVP** — Lean Serving + STM: deterministic prep, RRF + soft boost + 1-hop expansion + small-to-big hydration, tools, Serving Agent, deterministic verifier + conditional repair, `session_updater_v1`, CLI `query`/`ask`/`chat`/`stats`; golden eval Hit@8 ≥ 0.90 gate
 - [ ] **Phase 6** — Evaluation, hardening & live integration (golden eval metrics, tuning, `structure_repair_v1` only if needed, `scripts/integration_check.py`)

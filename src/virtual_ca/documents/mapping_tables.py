@@ -99,6 +99,7 @@ def parse_mapping_tables(doc: SourceDocument, manifests: list[TableManifest]) ->
             updated.append(manifest)
             warnings.append(f"{manifest.table_id}: rotated/degraded mapping table excluded")
             continue
+        grid = _apply_column_roles(grid, manifest.column_roles)
         rows_contributed = _parse_table_rows(
             grid, manifest, state, rows_by_number, chapter_titles, warnings
         )
@@ -146,6 +147,51 @@ def _dedupe_refs(refs: list[OldSectionRef]) -> list[OldSectionRef]:
         seen.add(ref.base)
         result.append(ref)
     return result
+
+
+def _apply_column_roles(grid: list[list[str]], roles: dict[str, int]) -> list[list[str]]:
+    """Reorder columns into the canonical ``[new, title, page, old]`` layout.
+
+    LLM-proposed column roles (``new_col``, ``old_col``, optional
+    ``title_col``/``page_col``/``remarks_col``) are validated before this is
+    called; when the roles match the default mapping layout the grid is
+    returned unchanged.
+    """
+    if not roles:
+        return grid
+    new_col = roles.get("new_col")
+    old_col = roles.get("old_col")
+    if new_col is None or old_col is None:
+        return grid
+    width = max((len(row) for row in grid), default=0)
+    if not (0 <= new_col < width and 0 <= old_col < width) or new_col == old_col:
+        return grid
+    title_col = roles.get("title_col")
+    page_col = roles.get("page_col")
+    remarks_col = roles.get("remarks_col")
+    if new_col == 0 and old_col == 3 and title_col in (None, 1) and page_col in (None, 2):
+        return grid
+    canonical: list[list[str]] = []
+    for row in grid:
+        new_cell = _cell_at(row, new_col)
+        remark_cell = _cell_at(row, remarks_col)
+        if remark_cell and "[" not in new_cell:
+            new_cell = f"{new_cell} [{remark_cell.strip('[]')}]"
+        canonical.append(
+            [
+                new_cell,
+                _cell_at(row, title_col),
+                _cell_at(row, page_col),
+                _cell_at(row, old_col),
+            ]
+        )
+    return canonical
+
+
+def _cell_at(row: list[str], index: int | None) -> str:
+    if index is None or not 0 <= index < len(row):
+        return ""
+    return row[index].strip()
 
 
 def _is_header_row(cells: list[str]) -> bool:

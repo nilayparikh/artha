@@ -98,3 +98,58 @@ def test_empty_guess_tables_never_parse() -> None:
     result = parse_mapping_tables(doc, manifests)
     assert result.mappings == []
     assert all(m.classification is None for m in result.manifests)
+
+
+def test_mapping_uses_llm_column_roles_to_reorder_columns() -> None:
+    from datetime import date
+
+    from virtual_ca.models import (
+        BundleMetadata,
+        SourceBlock,
+        SourceDocument,
+        TableData,
+    )
+
+    grid = [
+        ["OldSec", "Title", "Page", "NewSec"],
+        ["35", "Expenditure on scientific research.", "160", "45"],
+    ]
+    doc = SourceDocument(
+        doc_id="doc-roles",
+        sha256="a" * 64,
+        filename="roles.json",
+        metadata=BundleMetadata(
+            statute_code="ITA_2025",
+            statute_name="Income-tax Act, 2025",
+            year=2025,
+            effective_from=date(2026, 4, 1),
+        ),
+        blocks=[
+            SourceBlock(
+                block_id="#/tables/0",
+                kind="table",
+                label="table",
+                table=TableData(grid=grid),
+                page_no=12,
+            )
+        ],
+    )
+    manifests = build_manifests(doc)
+    assert len(manifests) == 1
+    manifest = manifests[0]
+    manifest.classification = "comparative_mapping_table"
+    manifest.confidence = 0.9
+    manifest.column_roles = {
+        "new_col": 3,
+        "old_col": 0,
+        "title_col": 1,
+        "page_col": 2,
+    }
+    result = parse_mapping_tables(doc, manifests)
+    assert len(result.mappings) == 1
+    mapping = result.mappings[0]
+    assert mapping.new_section_id == "45"
+    assert mapping.title == "Expenditure on scientific research."
+    assert mapping.page_no == 160
+    assert [ref.base for ref in mapping.old_refs] == ["35"]
+    assert mapping.mapping_type == "direct"

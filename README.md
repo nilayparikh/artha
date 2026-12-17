@@ -8,17 +8,19 @@ statutes: ICAI **Income-tax Act, 2025 / Income-tax Rules, 2026** compendiums and
 - End-to-end implementation blueprint / phases / STM / eval: [`PROPOSAL.md`](PROPOSAL.md)
 - Repository conventions, invariants & progress: [`AGENTS.md`](AGENTS.md)
 
-> **Status:** Phases 0–3 complete; architecture v3.2 adopted (offline post-Docling bundles,
+> **Status:** Phases 0–4 complete; architecture v3.2 adopted (offline post-Docling bundles,
 > dual-loop Learning + Serving agent, Short-Term Memory, contextual retrieval, small-to-big
 > hydration, `qwen3.8-flash-next`, **all-local embedded storage — no Postgres/AGE/pgvector, no
 > Docker, no serving process**). Config, data models, storage Protocols, the local embedded
 > backend (ChromaDB / NetworkX / SQLite FTS5 + registry/ledger/sessions), the embeddings + LLM
 > gateway clients (retry/cache/JSON/tools), the offline smart loader (raw/wrapped/Markdown
-> bundles, furniture stripping, table pre-parser, run-in section segmenter), and the
-> **deterministic learning core** (UID normalization, comparative-mapping row state machine,
-> hierarchy sub-unit splitting, graph/chunk extraction, validation gate, ledger,
-> `learn --llm off` CLI) are implemented with 253 offline tests. `serving/` and LLM enrichment
-> (Phase 4) are next.
+> bundles, furniture stripping, table pre-parser, run-in section segmenter), the **deterministic
+> learning core** (UID normalization, comparative-mapping row state machine, hierarchy sub-unit
+> splitting, graph/chunk extraction, validation gate, ledger), and the **lean Learning Agent +
+> LTM commit** (versioned 3-prompt registry, strict proposal validation gates, table facts,
+> unified section enrichment, contextual embeddings + Chroma vectors, review queue, budget/cache
+> handling, `learn --llm auto|off|full` + `review` CLI) are implemented with 301 offline tests.
+> `serving/` (Phase 5 — MVP) is next.
 
 ## Architecture at a glance
 
@@ -111,17 +113,27 @@ fixtures in `tests/fixtures/`.
 ## CLI
 
 ```powershell
-# Deterministic learning (graph + FTS; vectors/LLM enrichment arrive in Phase 4)
+# Full learning (default mode from LEARN_LLM_MODE=auto; validated LLM enrichment + vectors)
 .\.venv\Scripts\virtual-ca.exe learn data/examples/income-tax-act-2025-india/
-.\.venv\Scripts\virtual-ca.exe learn <bundle> --statute ITA_2025 --llm off --dry-run
-.\.venv\Scripts\virtual-ca.exe learn <bundle> --force   # reconcile + re-learn (0 net change)
-
+.\.venv\Scripts\virtual-ca.exe learn <bundle> --statute ITA_2025 --llm auto
+.\.venv\Scripts\virtual-ca.exe learn <bundle> --llm off --dry-run     # deterministic + templates
+.\.venv\Scripts\virtual-ca.exe learn <bundle> --llm full --limit-sections 20 --report learn.json
+.\.venv\Scripts\virtual-ca.exe learn <bundle> --force                 # reconcile + re-learn (cached)
+.\.venv\Scripts\virtual-ca.exe review --json                         # pending rejected/low-confidence items
 .\.venv\Scripts\virtual-ca.exe --version
 ```
 
-`learn` fingerprints each document (SHA-256) in the registry: unchanged bundles are skipped,
-`--force` re-learns idempotently. `--llm auto|full` arrive in Phase 4; `off` is
-deterministic-only.
+Modes: `off` = deterministic extraction + template context headers + embeddings; `auto` =
+batched `table_classifier_v1` (≤10 tables/call), `table_facts_v1` for rate/slab + compliance/form
+tables, unified `section_enricher_v1` per section (short/boilerplate sections skipped);
+`full` = enrich all sections and bypass the LLM response cache. Every proposal passes strict
+schema/enum/column-role/UID/evidence/numeric/confidence gates; rejected and low-confidence items
+go to the ledger + review queue and never enter LTM. The per-document budget is
+`max(LLM_MAX_CALLS_PER_DOC, sections + tables + 50)`; budget exhaustion or gateway failure stops
+gracefully (`budget_exhausted`/`partial` runs commit accepted work and resume from cache).
+`learn` fingerprints each document (SHA-256 + mode/model/prompt-version signature): unchanged
+bundles are skipped with 0 LLM calls; `--force` or a signature change reconciles stale
+graph/vector/FTS content idempotently.
 
 ## Project layout
 
@@ -141,13 +153,13 @@ virtual-ca/
 │   ├── __init__.py
 │   ├── py.typed
 │   ├── config.py, models.py # config + Pydantic models              (Phase 1 ✅)
-│   ├── cli.py               # learn/version CLI                     (Phase 3 ✅)
+│   ├── cli.py               # learn/review/version CLI               (Phase 4 ✅)
 │   ├── clients/             # embeddings.py, llm.py (+ _http.py)    (Phase 2 ✅)
-│   ├── prompts/             # 6 versioned prompt templates           (Phase 4-5)
+│   ├── prompts/             # registry.py + learning.py (3 prompts)  (Phase 4 ✅; serving Phase 5)
 │   ├── documents/           # loader.py, formats.py, furniture.py, tables.py,
 │   │                        # segmentation.py (Phase 2 ✅); normalize.py, mapping_tables.py (Phase 3 ✅)
-│   ├── learning/            # agent.py, extractors.py, chunks.py, validator.py,
-│   │                        # committer.py (Phase 3 ✅); 3 LLM prompts (Phase 4)
+│   ├── learning/            # agent.py, extractors.py, chunks.py, committer.py (Phase 3 ✅);
+│   │                        # proposals.py, enrichment.py, validator.py (Phase 4 ✅)
 │   ├── serving/             # analyzer, RRF, retrieval, STM, tools, verifier, (Phase 5)
 │   │                        # Serving Agent, context
 │   └── storage/             # protocols, factory                    (Phase 1 ✅)
@@ -156,9 +168,9 @@ virtual-ca/
 └── tests/
     ├── contracts/           # backend-agnostic storage contract suites (Phase 1 ✅)
     ├── unit/                # offline tests (EphemeralClient, in-memory NX, sqlite :memory:,
-    │                        # httpx MockTransport for clients, documents + learning suites)
+    │                        # httpx MockTransport for clients, prompts + documents + learning)
     ├── integration/         # env-gated live smoke + skipped-if-absent reference-bundle
-    │                        # regression (Phase 2 loads + Phase 3 deterministic learn)
+    │                        # regression (loads + deterministic learn + auto dry-run limited)
     ├── fixtures/            # synthetic Docling/wrapped/Markdown fixtures + metadata.json
     │                        # + mapping-glitch and hierarchy fixtures (Phase 3)
     └── eval/                # golden queries + expected citations/mappings (Phase 6)
@@ -182,7 +194,7 @@ virtual-ca/
 - [x] **Phase 1** — Foundation: config, models, storage Protocols, local backend (Chroma / NetworkX / SQLite FTS5 + registry/ledger/STM tables)
 - [x] **Phase 2** — Clients (embeddings + LLM with cache/retry/JSON/tools) + offline smart bundle loader + table pre-parser + baseline segmenter
 - [x] **Phase 3** — Deterministic Learning core: table state machine, UID normalization, hierarchy segmentation, graph/link extraction, ledger, `learn --llm off`
-- [ ] **Phase 4** — Lean Learning Agent (3 prompts) + validation gate + contextual embeddings + LTM commit + `learn` CLI
+- [x] **Phase 4** — Lean Learning Agent (3 prompts) + validation gate + contextual embeddings + LTM commit + `learn`/`review` CLI, budget/cache/idempotency
 - [ ] **Phase 5 (MVP)** — Lean Serving + STM: RRF + soft boost, small-to-big hydration, tools, Serving Agent, deterministic verifier, CLI `query`/`ask`/`chat`/`stats`; golden eval Hit@8 ≥ 0.90 gate
 - [ ] **Phase 6** — Evaluation, hardening & live integration (`scripts/integration_check.py`)
 

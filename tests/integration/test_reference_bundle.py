@@ -89,3 +89,86 @@ def test_reference_bundle_deterministic_learn(tmp_path: Path) -> None:
     assert report.counts["edges"] >= 6000
     assert any("sections not detected" in w for w in report.warnings)
     storage.close()
+
+
+def test_reference_bundle_auto_dry_run_limited(tmp_path: Path) -> None:
+    from tests.unit.learning.helpers import make_llm
+
+    storage = create_local_storage(
+        tmp_path / "kb_auto",
+        chroma_client=chromadb.EphemeralClient(),
+        collection_name="reference_bundle_auto",
+        embedding_dim=8,
+    )
+    settings = Settings(_env_file=None, embedding_dim=8)
+    batch_sizes: list[int] = []
+
+    def handler(payload: object, prompt: str, data: dict[str, object]) -> object:
+        del payload
+        if prompt == "table_classifier_v1":
+            tables = data["tables"]
+            assert isinstance(tables, list)
+            batch_sizes.append(len(tables))
+            return {
+                "tables": [
+                    {
+                        "table_id": entry["table_id"],
+                        "classification": "other",
+                        "confidence": 0.85,
+                        "column_roles": {
+                            "new_col": None,
+                            "old_col": None,
+                            "title_col": None,
+                            "page_col": None,
+                            "remarks_col": None,
+                        },
+                        "direction": None,
+                        "statute_hint": None,
+                        "applicability_hint": None,
+                        "notes": None,
+                    }
+                    for entry in tables
+                ]
+            }
+        if prompt == "section_enricher_v1":
+            section_number = str(data["section_number"])
+            text = str(data["section_text"])
+            return {
+                "context_header": f"Context header for section {section_number}.",
+                "applicability": {
+                    "statute_year": None,
+                    "assessment_year": None,
+                    "tax_year": None,
+                    "taxpayer_categories": [],
+                    "regime": "unspecified",
+                    "conditions": [],
+                },
+                "concepts": [],
+                "implicit_links": [],
+                "summary": f"Summary of section {section_number}.",
+                "mapping_explanation": None,
+                "evidence_quotes": [text[:80].strip()],
+                "confidence": 0.9,
+            }
+        raise AssertionError(f"unexpected prompt {prompt}")
+
+    llm = make_llm(settings, handler, cache=storage.llm_cache)  # type: ignore[arg-type]
+    agent = LearningAgent(storage, settings=settings, llm=llm)
+    doc = SourceBundleLoader().load_file(BUNDLE)
+    report = asyncio.run(
+        agent.learn_document(
+            doc, run_id="ref-auto-limited", mode="auto", dry_run=True, limit_sections=3
+        )
+    )
+    assert report.status == "dry_run"
+    assert report.counts["tables_classified"] == 233
+    assert all(size <= 10 for size in batch_sizes)
+    assert len(batch_sizes) == 24
+    assert report.counts["sections_enriched"] == 3
+    assert report.counts["memory_notes"] == 3
+    assert report.llm_calls == len(batch_sizes) + 3
+    assert report.rejected == []
+    assert storage.registry.count() == 0
+    assert storage.fts.count() == 0
+    assert storage.graph.stats() == {"nodes": 0, "edges": 0}
+    storage.close()

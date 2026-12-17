@@ -1,25 +1,32 @@
 """Console entry point for the ``virtual-ca`` command.
 
-Subcommands: ``learn`` (deterministic learning; LLM enrichment in Phase 4),
+Subcommands: ``learn`` (deterministic + validated LLM enrichment with
+``--llm auto|off|full``, ``--dry-run``, ``--force``, ``--limit-sections``,
+``--report``), ``review`` (pending rejected/low-confidence proposals) and
 ``version``. Storage and settings come from ``Settings``/``create_storage``;
-tests inject them through ``run_learn_command``.
+tests inject them through ``run_learn_command`` / ``run_review_command``.
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import logging
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 
 from virtual_ca import __version__
+from virtual_ca.clients.embeddings import EmbeddingsClient
+from virtual_ca.clients.llm import LLMClient
 from virtual_ca.config import Settings, get_settings
 from virtual_ca.learning.agent import LearningAgent
 from virtual_ca.storage.factory import Storage, create_storage
 
 logger = logging.getLogger(__name__)
+
+_LEARNED_STATUSES = ("completed", "dry_run", "partial", "budget_exhausted")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -36,6 +43,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             return asyncio.run(run_learn_command(args, settings, storage))
         finally:
             storage.close()
+    if args.command == "review":
+        settings = get_settings()
+        storage = create_storage(settings)
+        try:
+            return run_review_command(args, storage)
+        finally:
+            storage.close()
     parser.print_help(sys.stderr)
     return 2
 
@@ -48,42 +62,85 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command")
     subparsers.add_parser("version", help="print the package version")
     learn = subparsers.add_parser(
-        "learn", help="load an offline bundle and commit deterministic knowledge (Phase 3)"
+        "learn", help="load an offline bundle and commit knowledge (deterministic + LLM)"
     )
     learn.add_argument("bundle", type=Path, help="bundle directory or single .json/.md file")
     learn.add_argument("--statute", help="override the inferred statute code (e.g. ITA_2025)")
     learn.add_argument(
         "--llm",
         choices=["off", "auto", "full"],
-        default="off",
-        help="LLM enrichment mode (auto/full arrive in Phase 4; off is deterministic-only)",
+        default=None,
+        help="LLM enrichment mode (default: LEARN_LLM_MODE, i.e. auto)",
     )
     learn.add_argument("--force", action="store_true", help="re-learn even when unchanged")
     learn.add_argument(
         "--dry-run", action="store_true", help="compute and validate without committing"
     )
+    learn.add_argument(
+        "--limit-sections",
+        type=int,
+        default=None,
+        help="cap the number of enriched sections in this run (cost/debug control)",
+    )
+    learn.add_argument(
+        "--report",
+        type=Path,
+        default=None,
+        help="write the JSON learning report(s) to this path",
+    )
+    review = subparsers.add_parser(
+        "review", help="list pending rejected/low-confidence proposals in the review queue"
+    )
+    review.add_argument("--json", action="store_true", help="emit JSON")
     return parser
 
 
-async def run_learn_command(args: argparse.Namespace, settings: Settings, storage: Storage) -> int:
+async def run_learn_command(
+    args: argparse.Namespace,
+    settings: Settings,
+    storage: Storage,
+    *,
+    llm: LLMClient | None = None,
+    embeddings: EmbeddingsClient | None = None,
+) -> int:
     """Execute the ``learn`` subcommand against injected settings/storage."""
-    agent = LearningAgent(storage, settings=settings)
+    mode = args.llm or settings.learn_llm_mode
+    agent = LearningAgent(storage, settings=settings, llm=llm, embeddings=embeddings)
     try:
         reports = await agent.learn_bundle(
             args.bundle,
             statute_override=args.statute,
-            mode=args.llm,
+            mode=mode,
             force=args.force,
             dry_run=args.dry_run,
+            limit_sections=args.limit_sections,
         )
     except (NotImplementedError, ValueError) as exc:
         print(f"virtual-ca learn: error: {exc}", file=sys.stderr)
         return 2
+    report_path = getattr(args, "report", None)
+    if report_path is not None:
+        path = Path(report_path)
+        payload = [report.model_dump(mode="json") for report in reports]
+        await asyncio.to_thread(_write_report, path, payload)
+        print(f"report written to {path}")
     for report in reports:
-        if report.status in ("completed", "dry_run"):
-            print(f"learned {report.doc_id} (run {report.run_id}, status {report.status})")
+        if report.status in _LEARNED_STATUSES:
+            print(
+                f"learned {report.doc_id} (run {report.run_id}, status {report.status}, "
+                f"llm mode {report.model or 'off'})"
+            )
             for key, value in sorted(report.counts.items()):
                 print(f"  {key}: {value}")
+            if report.llm_calls or report.llm_cache_hits:
+                print(
+                    f"  llm: {report.llm_calls} call(s), {report.llm_cache_hits} cache hit(s), "
+                    f"{report.token_usage.prompt_tokens} prompt / "
+                    f"{report.token_usage.completion_tokens} completion tokens, "
+                    f"~${report.estimated_cost_usd:.4f}"
+                )
+            if report.budget_limit is not None:
+                print(f"  budget: {report.budget_used}/{report.budget_limit} LLM call(s)")
         else:
             print(f"skipped/failed {report.doc_id}: {report.status}")
         for warning in report.warnings:
@@ -91,6 +148,29 @@ async def run_learn_command(args: argparse.Namespace, settings: Settings, storag
         for rejected in report.rejected:
             print(f"  rejected: {rejected}", file=sys.stderr)
     return 0 if all(report.status != "failed" for report in reports) else 1
+
+
+def _write_report(path: Path, payload: list[dict[str, object]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def run_review_command(args: argparse.Namespace, storage: Storage) -> int:
+    """Execute the ``review`` subcommand (list pending review-queue items)."""
+    items = storage.ledger.list_review_items(status="pending")
+    if getattr(args, "json", False):
+        payload = [item.model_dump(mode="json") for item in items]
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
+    if not items:
+        print("no pending review items")
+        return 0
+    for item in items:
+        print(
+            f"#{item.id} [{item.stage}] {item.item_id} (run {item.run_id}): "
+            f"{item.reason or item.status}"
+        )
+    return 0
 
 
 if __name__ == "__main__":

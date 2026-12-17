@@ -1,11 +1,18 @@
-"""Deterministic Learning Agent: bundle → validated LTM commit (no LLM).
+"""Learning Agent: bundle → validated LTM commit (graph + FTS + vectors).
 
-Phase 3 pipeline: fingerprint (registry SHA-256 skip) → manifests → mapping
-table state machine → expected-sequence segmentation → hierarchy (chapters,
-schedules, sub-units) → deterministic extractors (graph) → chunk drafts →
-validation gate → commit (graph + FTS; vectors arrive with Phase 4
-embeddings) → ledger. Idempotent: unchanged bundles are skipped; ``force``
-reconciles by ``doc_id`` with zero net changes.
+Phase 3 deterministic pipeline (fingerprint/registry skip, table manifests,
+mapping table state machine, expected-sequence segmentation, hierarchy
+extraction, deterministic graph, chunk drafts, validation) is extended in
+Phase 4 with:
+
+- the three unified LLM prompts (``table_classifier_v1`` batched,
+  ``table_facts_v1``, ``section_enricher_v1``) for ``auto``/``full`` modes,
+- the proposal validation gate (schema/UID/evidence/numeric/confidence),
+- review-queue logging for rejected/low-confidence proposals,
+- contextualized embedding batches + Chroma vector commit,
+- per-document call budget (``effective = max(cap, sections + tables + 50)``),
+- signature-based incremental skip (unchanged hash + same mode/model/prompts
+  ⇒ 0 LLM calls) and reconciliation when a re-learn is required.
 """
 
 from __future__ import annotations
@@ -16,6 +23,8 @@ from pathlib import Path
 
 from pydantic import Field
 
+from virtual_ca.clients.embeddings import EmbeddingsClient
+from virtual_ca.clients.llm import LLMClient
 from virtual_ca.config import Settings
 from virtual_ca.documents.loader import BundleLoadError, SourceBundleLoader
 from virtual_ca.documents.mapping_tables import parse_mapping_tables
@@ -33,17 +42,29 @@ from virtual_ca.documents.segmentation import (
 from virtual_ca.documents.tables import build_manifests
 from virtual_ca.learning.chunks import build_chunks, render_table_markdown
 from virtual_ca.learning.committer import MemoryCommitter
+from virtual_ca.learning.enrichment import (
+    EnrichmentBudget,
+    LearningEnricher,
+    effective_budget_limit,
+    estimate_cost_usd,
+)
 from virtual_ca.learning.extractors import build_deterministic_graph
-from virtual_ca.learning.validator import validate_deterministic_commit
+from virtual_ca.learning.validator import ProposalValidator, validate_deterministic_commit
 from virtual_ca.models import (
+    Applicability,
+    ChunkMetadata,
     DocumentRecord,
     LearningItem,
     LearningRun,
+    LearningRunStatus,
     LearnMode,
+    ReviewItem,
     SourceDocument,
     TableManifest,
+    TokenUsage,
     _Model,
 )
+from virtual_ca.prompts import learning_prompts_version
 from virtual_ca.storage.factory import Storage
 
 logger = logging.getLogger(__name__)
@@ -54,20 +75,40 @@ class LearningReport(_Model):
 
     run_id: str = ""
     doc_id: str = ""
-    status: str = "completed"  # completed | unchanged | failed | dry_run
+    status: str = (
+        "completed"  # completed | partial | budget_exhausted | unchanged | failed | dry_run
+    )
     counts: dict[str, int] = Field(default_factory=dict)
     warnings: list[str] = Field(default_factory=list)
     rejected: list[str] = Field(default_factory=list)
     error: str | None = None
+    model: str | None = None
+    prompt_version: str | None = None
+    token_usage: TokenUsage = Field(default_factory=TokenUsage)
+    estimated_cost_usd: float = 0.0
+    llm_calls: int = 0
+    llm_cache_hits: int = 0
+    budget_limit: int | None = None
+    budget_used: int = 0
+    review_queued: int = 0
 
 
 class LearningAgent:
-    """Deterministic-only learning agent (LLM enrichment arrives in Phase 4)."""
+    """Learning agent orchestrating deterministic extraction + LLM enrichment."""
 
-    def __init__(self, storage: Storage, *, settings: Settings | None = None) -> None:
+    def __init__(
+        self,
+        storage: Storage,
+        *,
+        settings: Settings | None = None,
+        llm: LLMClient | None = None,
+        embeddings: EmbeddingsClient | None = None,
+    ) -> None:
         self._storage = storage
         self._settings = settings if settings is not None else Settings()
-        self._committer = MemoryCommitter(storage.graph, storage.fts)
+        self._llm = llm
+        self._embeddings = embeddings
+        self._committer = MemoryCommitter(storage.graph, storage.fts, storage.vector)
 
     async def learn_document(
         self,
@@ -77,52 +118,83 @@ class LearningAgent:
         mode: LearnMode = "off",
         force: bool = False,
         dry_run: bool = False,
+        limit_sections: int | None = None,
     ) -> LearningReport:
-        """Learn one loaded document deterministically."""
-        if mode == "full":
-            raise NotImplementedError(
-                "learn --llm full requires Phase 4 enrichment (not yet implemented)"
-            )
+        """Learn one loaded document (deterministic + optional validated LLM enrichment)."""
         warnings: list[str] = []
-        if mode == "auto":
-            warnings.append(
-                "learn --llm auto falls back to deterministic-only until Phase 4 enrichment"
-            )
+        effective_mode: LearnMode = mode
+        if mode in ("auto", "full") and not self._settings.llm_enabled:
+            warnings.append("LLM is disabled (LLM_ENABLED=false); running deterministic-only")
+            effective_mode = "off"
+
+        target_model = self._settings.llm_model if effective_mode != "off" else None
+        target_prompt_version = learning_prompts_version() if effective_mode != "off" else None
 
         registry = self._storage.registry
         existing = registry.get(doc.doc_id) or registry.get_by_sha256(doc.sha256)
         if existing is not None and not force:
-            return LearningReport(
-                run_id=existing.learn_run_id or "",
-                doc_id=doc.doc_id,
-                status="unchanged",
-                counts={},
-                warnings=[
-                    f"document {doc.filename} already learned (SHA-256 {doc.sha256[:12]}...); "
-                    "use --force to re-learn"
-                ],
+            prev_run = (
+                self._storage.ledger.get_run(existing.learn_run_id)
+                if existing.learn_run_id
+                else None
             )
+            if prev_run is None:
+                prev_signature: tuple[str, str | None, str | None] = ("off", None, None)
+                prev_completed = True
+            else:
+                prev_signature = (prev_run.mode, prev_run.model, prev_run.prompt_version)
+                prev_completed = prev_run.status == "completed"
+            target_signature = (effective_mode, target_model, target_prompt_version)
+            if prev_completed and prev_signature == target_signature:
+                return LearningReport(
+                    run_id=existing.learn_run_id or "",
+                    doc_id=doc.doc_id,
+                    status="unchanged",
+                    counts={},
+                    warnings=[
+                        f"document {doc.filename} already learned (SHA-256 {doc.sha256[:12]}...); "
+                        "use --force to re-learn"
+                    ],
+                )
+            warnings.append(
+                f"re-learning {doc.filename}: previous mode/model/prompt signature differs; "
+                "reconciling existing memory"
+            )
+        reconcile = force or existing is not None
 
         run = LearningRun(
             run_id=run_id or uuid.uuid4().hex,
             doc_id=doc.doc_id,
-            mode="off" if mode == "auto" else mode,
-            model=None,
-            prompt_version=None,
+            mode=effective_mode,
+            model=target_model,
+            prompt_version=target_prompt_version,
             status="running",
         )
         if not dry_run:
             self._storage.ledger.create_run(run)
 
         try:
-            report = self._learn_committed(
-                doc, run, warnings=warnings, dry_run=dry_run, force=force
+            report = await self._learn_committed(
+                doc,
+                run,
+                warnings=warnings,
+                dry_run=dry_run,
+                reconcile=reconcile,
+                effective_mode=effective_mode,
+                limit_sections=limit_sections,
             )
             if not dry_run:
+                ledger_status: LearningRunStatus = "completed"
+                if report.status == "partial":
+                    ledger_status = "partial"
+                elif report.status == "budget_exhausted":
+                    ledger_status = "budget_exhausted"
                 self._storage.ledger.finish_run(
                     run.run_id,
-                    status="completed",
+                    status=ledger_status,
                     counts=report.counts,
+                    token_usage=report.token_usage,
+                    estimated_cost_usd=report.estimated_cost_usd,
                 )
                 self._storage.registry.upsert(
                     DocumentRecord(
@@ -159,6 +231,7 @@ class LearningAgent:
         mode: LearnMode = "off",
         force: bool = False,
         dry_run: bool = False,
+        limit_sections: int | None = None,
     ) -> list[LearningReport]:
         """Load a bundle (file or directory) and learn every document in it."""
         bundle_path = Path(path)
@@ -170,146 +243,310 @@ class LearningAgent:
         for document in documents:
             reports.append(
                 await self.learn_document(
-                    document, run_id=run_id, mode=mode, force=force, dry_run=dry_run
+                    document,
+                    run_id=run_id,
+                    mode=mode,
+                    force=force,
+                    dry_run=dry_run,
+                    limit_sections=limit_sections,
                 )
             )
         return reports
 
-    def _learn_committed(
+    async def _learn_committed(
         self,
         doc: SourceDocument,
         run: LearningRun,
         *,
         warnings: list[str],
         dry_run: bool,
-        force: bool,
+        reconcile: bool,
+        effective_mode: LearnMode,
+        limit_sections: int | None,
     ) -> LearningReport:
         statute_code = doc.metadata.statute_code
         statute_name = doc.metadata.statute_name or f"{statute_code} compendium"
 
-        manifests = build_manifests(doc)
-        parsed = parse_mapping_tables(doc, manifests)
-        warnings.extend(parsed.warnings)
-        mappings = parsed.mappings
-        expected = sorted({m.new_section_number for m in mappings}) if mappings else None
-        segmentation = segment_sections(doc.blocks, expected=expected)
-        warnings.extend(segmentation.warnings)
+        llm_client: LLMClient | None = None
+        embeddings_client: EmbeddingsClient | None = None
+        owned_llm = False
+        owned_embeddings = False
+        try:
+            if effective_mode != "off":
+                if self._llm is not None:
+                    llm_client = self._llm
+                else:
+                    llm_client = LLMClient(self._settings, cache=self._storage.llm_cache)
+                    owned_llm = True
+            if not dry_run:
+                if self._embeddings is not None:
+                    embeddings_client = self._embeddings
+                else:
+                    embeddings_client = EmbeddingsClient(self._settings)
+                    owned_embeddings = True
 
-        chapters = detect_chapters(doc.blocks)
-        schedules = detect_schedules(doc.blocks)
-
-        section_texts: dict[str, str] = {}
-        lead_by_section: dict[str, str] = {}
-        sub_units_by_section: dict[str, list[SubUnit]] = {}
-        for span in segmentation.sections:
-            text = span_text(
-                doc.blocks,
-                start_block=span.start_block,
-                start_offset=span.start_offset,
-                end_block=span.end_block,
-                end_offset=span.end_offset,
-            )
-            if not text.strip():
-                warnings.append(f"section {span.section_id}: empty span text")
-                continue
-            section_texts[span.section_id] = text
-            lead, units = split_sub_units(text)
-            lead_by_section[span.section_id] = lead
-            sub_units_by_section[span.section_id] = units
-
-        chapter_for_section = {
-            span.section_id: _chapter_uid_for(chapters, span.start_block, statute_code)
-            for span in segmentation.sections
-        }
-
-        graph = build_deterministic_graph(
-            doc_id=doc.doc_id,
-            statute_code=statute_code,
-            statute_name=statute_name,
-            statute_year=doc.metadata.year,
-            status=doc.metadata.status,
-            mapping_direction=doc.metadata.mapping_direction,
-            mappings=mappings,
-            chapter_titles=parsed.chapter_titles,
-            sections=segmentation.sections,
-            section_texts=section_texts,
-            sub_units_by_section=sub_units_by_section,
-            chapters=chapters,
-            schedules=schedules,
-            blocks=doc.blocks,
-            run_id=run.run_id,
-        )
-        warnings.extend(graph.warnings)
-
-        table_attachments = self._table_attachments(
-            doc, parsed.manifests, segmentation.sections, warnings
-        )
-        chunks, chunk_warnings = build_chunks(
-            doc=doc,
-            statute_name=statute_name,
-            sections=segmentation.sections,
-            section_texts=section_texts,
-            lead_by_section=lead_by_section,
-            sub_units_by_section=sub_units_by_section,
-            chapter_for_section=chapter_for_section,
-            schedules=schedules,
-            mapping_by_id={m.new_section_id: m for m in mappings},
-            table_attachments=table_attachments,
-        )
-        warnings.extend(chunk_warnings)
-
-        evidence_texts = dict(section_texts)
-        for block in doc.blocks:
-            if block.kind == "table" and block.table is not None:
-                evidence_texts[block.block_id] = "\n".join(
-                    f"row {index}: {' | '.join(row)}" for index, row in enumerate(block.table.grid)
+            manifests = build_manifests(doc)
+            validator = ProposalValidator(min_confidence=self._settings.llm_min_confidence)
+            enricher: LearningEnricher | None = None
+            budget: EnrichmentBudget | None = None
+            if effective_mode != "off" and llm_client is not None:
+                # Allow the classification batches before the exact effective
+                # budget is known; it is set after segmentation.
+                budget = EnrichmentBudget(
+                    limit=max(self._settings.llm_max_calls_per_doc, len(manifests) + 50)
                 )
-            elif block.text:
-                evidence_texts[block.block_id] = block.text
-        validation = validate_deterministic_commit(
-            nodes=graph.nodes,
-            edges=graph.edges,
-            chunks=chunks,
-            evidence_texts=evidence_texts,
-        )
-        rejected = validation.rejected
+                enricher = LearningEnricher(
+                    settings=self._settings,
+                    llm=llm_client,
+                    validator=validator,
+                    doc=doc,
+                    run_id=run.run_id,
+                    mode=effective_mode,
+                    budget=budget,
+                    cache_preference=effective_mode != "full",
+                )
+                await enricher.classify_tables(manifests)
 
-        counts = {
-            "sections": len(segmentation.sections),
-            "mappings": len(mappings),
-            "chapters": len(chapters),
-            "schedules": len(schedules),
-            "sub_units": sum(len(units) for units in sub_units_by_section.values()),
-            "nodes": len(graph.nodes),
-            "edges": len(graph.edges),
-            "chunks": len(chunks),
-            "cross_references": sum(
-                1 for edge in graph.edges if edge.edge_type == "CROSS_REFERENCES"
-            ),
-            "maps_from_edges": sum(1 for edge in graph.edges if edge.edge_type == "MAPS_FROM"),
-            "degraded_tables": sum(
-                1 for manifest in parsed.manifests if manifest.quality == "degraded"
-            ),
-        }
+            parsed = parse_mapping_tables(doc, manifests)
+            warnings.extend(parsed.warnings)
+            mappings = parsed.mappings
+            expected = sorted({m.new_section_number for m in mappings}) if mappings else None
+            segmentation = segment_sections(doc.blocks, expected=expected)
+            warnings.extend(segmentation.warnings)
 
-        if not dry_run:
-            self._committer.commit(
+            chapters = detect_chapters(doc.blocks)
+            schedules = detect_schedules(doc.blocks)
+
+            section_texts: dict[str, str] = {}
+            lead_by_section: dict[str, str] = {}
+            sub_units_by_section: dict[str, list[SubUnit]] = {}
+            for span in segmentation.sections:
+                text = span_text(
+                    doc.blocks,
+                    start_block=span.start_block,
+                    start_offset=span.start_offset,
+                    end_block=span.end_block,
+                    end_offset=span.end_offset,
+                )
+                if not text.strip():
+                    warnings.append(f"section {span.section_id}: empty span text")
+                    continue
+                section_texts[span.section_id] = text
+                lead, units = split_sub_units(text)
+                lead_by_section[span.section_id] = lead
+                sub_units_by_section[span.section_id] = units
+
+            chapter_for_section = {
+                span.section_id: _chapter_uid_for(chapters, span.start_block, statute_code)
+                for span in segmentation.sections
+            }
+
+            graph = build_deterministic_graph(
                 doc_id=doc.doc_id,
-                nodes=graph.nodes,
-                edges=graph.edges,
-                chunks=chunks,
-                force=force,
+                statute_code=statute_code,
+                statute_name=statute_name,
+                statute_year=doc.metadata.year,
+                status=doc.metadata.status,
+                mapping_direction=doc.metadata.mapping_direction,
+                mappings=mappings,
+                chapter_titles=parsed.chapter_titles,
+                sections=segmentation.sections,
+                section_texts=section_texts,
+                sub_units_by_section=sub_units_by_section,
+                chapters=chapters,
+                schedules=schedules,
+                blocks=doc.blocks,
+                run_id=run.run_id,
             )
-            self._record_ledger_items(run.run_id, counts, rejected)
+            warnings.extend(graph.warnings)
 
-        return LearningReport(
-            run_id=run.run_id,
-            doc_id=doc.doc_id,
-            status="dry_run" if dry_run else "completed",
-            counts=counts,
-            warnings=warnings,
-            rejected=rejected,
-        )
+            table_attachments = self._table_attachments(
+                doc, parsed.manifests, segmentation.sections, warnings
+            )
+            chunks, chunk_warnings = build_chunks(
+                doc=doc,
+                statute_name=statute_name,
+                sections=segmentation.sections,
+                section_texts=section_texts,
+                lead_by_section=lead_by_section,
+                sub_units_by_section=sub_units_by_section,
+                chapter_for_section=chapter_for_section,
+                schedules=schedules,
+                mapping_by_id={m.new_section_id: m for m in mappings},
+                table_attachments=table_attachments,
+            )
+            warnings.extend(chunk_warnings)
+
+            enricher_items: list[LearningItem] = []
+            enricher_reviews: list[ReviewItem] = []
+            enricher_rejected: list[str] = []
+            enrich_counts: dict[str, int] = {}
+            extra_nodes = []
+            extra_edges = []
+            note_chunks = []
+
+            if enricher is not None and budget is not None:
+                budget.set_limit(
+                    effective_budget_limit(
+                        self._settings,
+                        sections=len(segmentation.sections),
+                        tables=len(parsed.manifests),
+                    )
+                )
+                enricher.seed_graph(nodes=graph.nodes, edges=graph.edges)
+                await enricher.extract_table_facts(
+                    manifests=parsed.manifests,
+                    sections=segmentation.sections,
+                )
+                await enricher.enrich_sections(
+                    sections=segmentation.sections,
+                    section_texts=section_texts,
+                    mappings=mappings,
+                    chapter_titles=parsed.chapter_titles,
+                    chapter_for_section=chapter_for_section,
+                    limit_sections=limit_sections,
+                )
+                extra_nodes = enricher.extra_nodes
+                extra_edges = enricher.extra_edges
+                warnings.extend(enricher.warnings)
+                enrich_counts = dict(enricher.counts)
+                enricher_items = list(enricher.items)
+                enricher_reviews = list(enricher.reviews)
+                enricher_rejected = list(enricher.rejected)
+
+                for chunk in chunks:
+                    update = enricher.section_metadata.get(chunk.section_number or "")
+                    if update is None:
+                        continue
+                    _apply_applicability(chunk.metadata, update.applicability)
+                    if chunk.entity_type == "section":
+                        chunk.metadata.context_header = update.context_header
+                        chunk.metadata.method = "llm"
+                        chunk.metadata.confidence = update.confidence
+                        chunk.metadata.model = update.model
+                        chunk.metadata.prompt_version = update.prompt_version
+                note_chunks = [note.to_chunk() for note in enricher.notes]
+
+            all_nodes = [*graph.nodes, *extra_nodes]
+            all_edges = [*graph.edges, *extra_edges]
+            all_chunks = [*chunks, *note_chunks]
+
+            evidence_texts: dict[str, str] = dict(section_texts)
+            for span in segmentation.sections:
+                if span.section_id in section_texts:
+                    evidence_texts[make_uid(statute_code, "SEC", span.section_id)] = section_texts[
+                        span.section_id
+                    ]
+            for block in doc.blocks:
+                if block.kind == "table" and block.table is not None:
+                    grid = block.table.grid
+                    evidence_texts[block.block_id] = "\n".join(
+                        f"row {index}: {' | '.join(row)}" for index, row in enumerate(grid)
+                    )
+                    evidence_texts[f"table:{block.block_id}"] = "\n".join(
+                        [
+                            "\n".join(" ".join(row) for row in grid),
+                            "\n".join(" | ".join(row) for row in grid),
+                        ]
+                    )
+                elif block.text:
+                    evidence_texts[block.block_id] = block.text
+
+            validation = validate_deterministic_commit(
+                nodes=all_nodes,
+                edges=all_edges,
+                chunks=all_chunks,
+                evidence_texts=evidence_texts,
+            )
+            rejected = [*validation.rejected, *enricher_rejected]
+
+            token_usage = enricher.token_usage if enricher is not None else TokenUsage()
+            llm_calls = enricher.llm_calls if enricher is not None else 0
+            cache_hits = enricher.cache_hits if enricher is not None else 0
+            budget_limit = budget.limit if budget is not None else None
+            budget_used = budget.used if budget is not None else 0
+            review_queued = len(enricher_reviews)
+            cost_usd = estimate_cost_usd(token_usage)
+
+            counts = {
+                "sections": len(segmentation.sections),
+                "mappings": len(mappings),
+                "chapters": len(chapters),
+                "schedules": len(schedules),
+                "sub_units": sum(len(units) for units in sub_units_by_section.values()),
+                "nodes": len(all_nodes),
+                "edges": len(all_edges),
+                "chunks": len(all_chunks),
+                "cross_references": sum(
+                    1 for edge in all_edges if edge.edge_type == "CROSS_REFERENCES"
+                ),
+                "maps_from_edges": sum(1 for edge in all_edges if edge.edge_type == "MAPS_FROM"),
+                "degraded_tables": sum(
+                    1 for manifest in parsed.manifests if manifest.quality == "degraded"
+                ),
+                "memory_notes": len(enricher.notes) if enricher is not None else 0,
+                "table_facts": enrich_counts.get("table_facts", 0),
+                "table_links": enrich_counts.get("table_links", 0),
+                "concepts": enrich_counts.get("concepts", 0),
+                "implicit_links": enrich_counts.get("implicit_links", 0),
+                "applies_to_edges": enrich_counts.get("applies_to_edges", 0),
+                "tables_classified": enrich_counts.get("tables_classified", 0),
+                "sections_enriched": enrich_counts.get("sections_enriched", 0),
+                "sections_skipped": enrich_counts.get("sections_skipped", 0),
+                "llm_calls": llm_calls,
+                "llm_cache_hits": cache_hits,
+                "embeddings": 0,
+                "review_items": review_queued,
+            }
+
+            status = "completed"
+            if enricher is not None:
+                if enricher.budget_exhausted:
+                    status = "budget_exhausted"
+                elif enricher.llm_error is not None:
+                    status = "partial"
+
+            if not dry_run:
+                commit_result = await self._committer.commit(
+                    doc_id=doc.doc_id,
+                    nodes=all_nodes,
+                    edges=all_edges,
+                    chunks=all_chunks,
+                    force=reconcile,
+                    embeddings=embeddings_client,
+                )
+                counts["embeddings"] = commit_result.embedded
+                warnings.extend(commit_result.warnings)
+                self._record_ledger_items(
+                    run.run_id,
+                    counts,
+                    validation.rejected,
+                    enricher_items,
+                    enricher_reviews,
+                )
+
+            return LearningReport(
+                run_id=run.run_id,
+                doc_id=doc.doc_id,
+                status="dry_run" if dry_run else status,
+                counts=counts,
+                warnings=warnings,
+                rejected=rejected,
+                model=run.model,
+                prompt_version=run.prompt_version,
+                token_usage=token_usage,
+                estimated_cost_usd=cost_usd,
+                llm_calls=llm_calls,
+                llm_cache_hits=cache_hits,
+                budget_limit=budget_limit,
+                budget_used=budget_used,
+                review_queued=review_queued,
+            )
+        finally:
+            if owned_llm and llm_client is not None:
+                await llm_client.close()
+            if owned_embeddings and embeddings_client is not None:
+                await embeddings_client.close()
 
     def _table_attachments(
         self,
@@ -346,7 +583,12 @@ class LearningAgent:
         return attachments
 
     def _record_ledger_items(
-        self, run_id: str, counts: dict[str, int], rejected: list[str]
+        self,
+        run_id: str,
+        counts: dict[str, int],
+        rejected: list[str],
+        items: list[LearningItem] | None = None,
+        reviews: list[ReviewItem] | None = None,
     ) -> None:
         ledger = self._storage.ledger
         for stage, count in sorted(counts.items()):
@@ -369,6 +611,16 @@ class LearningAgent:
                     reason=message,
                 )
             )
+        for item in items or []:
+            ledger.record_item(item)
+        for review in reviews or []:
+            ledger.add_review_item(review)
+
+
+def _apply_applicability(metadata: ChunkMetadata, applicability: Applicability) -> None:
+    metadata.applicability = applicability
+    for name, value in applicability.flags.items():
+        setattr(metadata, name, value)
 
 
 def _chapter_uid_for(

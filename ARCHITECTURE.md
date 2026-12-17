@@ -491,7 +491,7 @@ Library: `VirtualCA(config)` → `.learn()`, `.query()`, `.ask()`, `.session()`;
 - **Phase 3 — Deterministic Learning Core (≈2d):** table state machine, UID normalization,
   hierarchy segmentation, deterministic extractors (`MAPS_FROM`, xrefs, rules/forms, amendments,
   stubs), chunk drafts, ledger, `learn --llm off`.
-- **Phase 4 — Lean Learning Agent + LTM Commit (≈2–3d):** `table_classifier_v1`,
+- **Phase 4 — Lean Learning Agent + LTM Commit (≈2–3d) ✅:** `table_classifier_v1`,
   `table_facts_v1`, unified `section_enricher_v1`; validator; contextual embeddings + commit;
   review queue; `learn` CLI modes/budget.
 - **Phase 5 — Lean Serving + STM (≈2–3d) — MVP:** retrieval (RRF + soft boost + expansion +

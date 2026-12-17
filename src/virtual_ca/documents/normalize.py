@@ -34,6 +34,7 @@ UID_TYPE_TOKENS = frozenset(
     }
 )
 _CONCEPT_PREFIX = "CONCEPT:"
+_CONCEPT_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,64}$")
 
 _UID_RE = re.compile(r"^(?P<statute>[A-Z]{2,6}_\d{4}):(?P<kind>[A-Z]+):(?P<norm>[A-Za-z0-9_-]+)$")
 _ROMAN_RE = re.compile(r"^[IVXLCDM]{1,8}$")
@@ -74,6 +75,13 @@ def statute_uid(statute: str) -> str:
 def concept_uid(slug: str) -> str:
     """Global concept UID (``CONCEPT:<slug>``)."""
     return f"{_CONCEPT_PREFIX}{slug}"
+
+
+def is_concept_uid(uid: str) -> bool:
+    """Return True for a well-formed global concept UID (``CONCEPT:<slug>``)."""
+    if not uid.startswith(_CONCEPT_PREFIX):
+        return False
+    return bool(_CONCEPT_SLUG_RE.fullmatch(uid[len(_CONCEPT_PREFIX) :]))
 
 
 def parse_uid(uid: str) -> tuple[str, str, str] | None:
