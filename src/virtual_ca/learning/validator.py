@@ -1,10 +1,10 @@
 """Validation gates for deterministic and LLM-proposed commits.
 
-Deterministic gate (Phase 3): structural validation of deterministic
-extractions — UID format, label/edge-type whitelists, endpoint resolution,
-chunk parent links, and evidence verification against the source registry.
+Deterministic gate: structural validation of deterministic extractions — UID
+format, label/edge-type whitelists, endpoint resolution, chunk parent links,
+and evidence verification against the source registry.
 
-LLM proposal gates (Phase 4): enum/type checks (Pydantic + defensive checks),
+LLM proposal gates: enum/type checks (Pydantic + defensive checks),
 column-role validity (distinct indices within table width), UID resolution
 (deterministic UID forms only — free-form LLM UIDs rejected), normalized
 evidence quotes (min ~12 chars occurring in the referenced source text),

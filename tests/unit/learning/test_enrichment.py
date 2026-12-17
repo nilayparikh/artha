@@ -1,4 +1,4 @@
-"""End-to-end Phase 4 tests: LLM enrichment, validation gates, LTM commit, budget/cache."""
+"""End-to-end enrichment tests: LLM enrichment, validation gates, LTM commit, budget/cache."""
 
 from __future__ import annotations
 

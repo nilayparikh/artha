@@ -1,4 +1,4 @@
-"""Tests for the full Phase 6 evaluation runner (all offline thresholds)."""
+"""Tests for the golden evaluation runner (all offline thresholds)."""
 
 from __future__ import annotations
 

@@ -2,13 +2,13 @@
 
 > **Status:** Authoritative design contract. v3.1 folded the accepted v3 proposal fixes (unified
 > prompt budget, soft applicability filtering, low-latency serving hot path, Small-to-Big
-> hydration, recall-safe verification, stub awareness). Implementation blueprint & phase details:
+> hydration, recall-safe verification, stub awareness). Implementation blueprint:
 > `PROPOSAL.md`.
 >
 > **v2 → v3.1:** Docling Serve is gone from the runtime; inputs are offline post-Docling bundles.
 > The agent has two loops: **Learning Agent** (documents → Long-Term Memory) and **Serving Agent**
 > (LTM + session Short-Term Memory → grounded answers). LLM reasoning: `qwen3.8-flash-next` at
-> `http://barsana/gomodel/v1/` (OpenAI-compatible). Embeddings: `qwen3-embedding-4b`.
+> the configured OpenAI-compatible endpoint (`LLM_BASE_URL`). Embeddings: `qwen3-embedding-4b`.
 >
 > **v3.1 → v3.2:** Postgres + Apache AGE + pgvector removed from scope. Long-Term Memory is
 > exclusively an **all-local embedded stack** — ChromaDB (vectors), NetworkX (`graph.json`),
@@ -392,10 +392,10 @@ un-ingested prior-law/rule/form content from pretraining and requires explicit d
 
 ## 6. External Services & Prompt Inventory
 
-### 6.1 Gateway (`barsana/gomodel/v1`, OpenAI-compatible)
+### 6.1 Gateway (OpenAI-compatible endpoint)
 
-- Base `http://barsana/gomodel/v1/` (slash-normalized); Bearer auth from `EMBEDDING_API_KEY`
-  (optional `LLM_API_KEY` override).
+- Base URL from `LLM_BASE_URL` (placeholder `https://your-gateway.example/v1/`; slash-normalized);
+  Bearer auth from `EMBEDDING_API_KEY` (optional `LLM_API_KEY` override).
 - **Embeddings:** `POST /v1/embeddings`, `qwen3-embedding-4b`, float, validate dim 2,560, batch 16,
   retries/backoff; Qwen3 query format `Instruct: <EMBEDDING_QUERY_INSTRUCTION>\nQuery: <query>`;
   documents embedded raw with contextual header prepended (no instruction).
@@ -431,8 +431,8 @@ All via pydantic-settings; `.env` git-ignored; no hardcoded URLs/keys; no `DOCLI
 |---|---|
 | Storage (all-local embedded) | `LOCAL_KB_DIR=./.local_kb`, `VECTOR_COLLECTION_NAME=statutory_chunks` |
 | Documents | `DOCUMENTS_DIR=./data/examples` |
-| Embeddings | `EMBEDDING_API_URL=http://barsana/gomodel/v1/embeddings`, `EMBEDDING_API_KEY`, `EMBEDDING_MODEL=qwen3-embedding-4b`, `EMBEDDING_DIM=2560`, `EMBEDDING_BATCH_SIZE=16`, `EMBEDDING_TIMEOUT_SECONDS=120`, `EMBEDDING_MAX_RETRIES=3`, `EMBEDDING_QUERY_INSTRUCTION` |
-| LLM | `LLM_BASE_URL=http://barsana/gomodel/v1`, `LLM_MODEL=qwen3.8-flash-next`, `LLM_API_KEY` (blank → `EMBEDDING_API_KEY`), `LLM_ENABLED=true`, `LLM_TIMEOUT_SECONDS=180`, `LLM_MAX_RETRIES=3`, `LLM_MAX_OUTPUT_TOKENS=4096`, `LLM_TEMPERATURE=0`, `LLM_CONCURRENCY=2`, `LLM_CACHE_ENABLED=true`, `LLM_MIN_CONFIDENCE=0.6`, `LLM_MAX_CALLS_PER_DOC=1500` |
+| Embeddings | `EMBEDDING_API_URL=https://your-gateway.example/v1/embeddings`, `EMBEDDING_API_KEY`, `EMBEDDING_MODEL=qwen3-embedding-4b`, `EMBEDDING_DIM=2560`, `EMBEDDING_BATCH_SIZE=16`, `EMBEDDING_TIMEOUT_SECONDS=120`, `EMBEDDING_MAX_RETRIES=3`, `EMBEDDING_QUERY_INSTRUCTION` |
+| LLM | `LLM_BASE_URL=https://your-gateway.example/v1`, `LLM_MODEL=qwen3.8-flash-next`, `LLM_API_KEY` (blank → `EMBEDDING_API_KEY`), `LLM_ENABLED=true`, `LLM_TIMEOUT_SECONDS=180`, `LLM_MAX_RETRIES=3`, `LLM_MAX_OUTPUT_TOKENS=4096`, `LLM_TEMPERATURE=0`, `LLM_CONCURRENCY=2`, `LLM_CACHE_ENABLED=true`, `LLM_MIN_CONFIDENCE=0.6`, `LLM_MAX_CALLS_PER_DOC=1500` |
 | Learning | `LEARN_LLM_MODE=auto` |
 | STM | `STM_MAX_TURNS=8`, `STM_SUMMARY_TRIGGER=12`, `STM_DB_PATH=./.local_kb/sessions.db`, `STM_TTL_HOURS=72` |
 | Retrieval/Serving | `VECTOR_TOP_N=30`, `FTS_TOP_N=30`, `RRF_K=60`, `GRAPH_MAX_HOPS=2`, `EXPANSION_TOP_K=5`, `DEFAULT_QUERY_TOP_K=8`, `CONTEXT_MAX_CHARS=24000`, `SERVING_MAX_TOOL_CALLS=4` |
@@ -471,14 +471,14 @@ Library: `VirtualCA(config)` → `.learn()`, `.query()`, `.ask()`, `.session()`;
   failure; hot-path call count ≤ 2 LLM calls.
 - **Reference bundle regression (local, skipped if absent):** 910 pages, 303 tables, 29 mapping
   tables, 43 degraded, 536/536 sections or reported misses, glitch repairs, section 2/3 boundaries.
-- **Golden eval (`tests/eval/`, Phase 6 ✅):** 34 synthetic queries + 27 reference-bundle
+- **Golden eval (`tests/eval/`):** 34 synthetic queries + 27 reference-bundle
   queries + 5 multi-turn scripts (10 turns); metrics report in `tests/eval/eval_report.json`:
   Hit@8 **1.000** (synthetic 34/34, reference 27/27), MRR (0.919 / 0.909), mapping-pair recall
   **1.000** (9/9 / 17/17), citation resolution **100%**, unsupported claim rate **0%**,
   mapping-flag completeness **100%**, stub disclosure **100%**, STM slot accuracy **100%**,
   table classification accuracy **100%**, learning calls/tokens/cost/latency recorded;
   query p50 ~17 ms synthetic / ~63 ms reference (< 1 s gate).
-- **Live integration (`scripts/integration_check.py` ✅):** `/models` + `qwen3.8-flash-next`
+- **Live integration (`scripts/integration_check.py`):** `/models` + `qwen3.8-flash-next`
   chat + JSON + forced tool-call smoke; embeddings 2,560 dims; mini auto-learn on the
   hierarchy fixture → query/ask with live LLM (verification + citation resolution + session)
   → stats; optional real bundle learn via `--real-bundle`; non-zero exit on failure; keys
@@ -486,32 +486,25 @@ Library: `VirtualCA(config)` → `.learn()`, `.query()`, `.ask()`, `.session()`;
 
 ---
 
-## 10. Delivery Phases (MVP-first)
+## 10. Implementation Status
 
-- **Phase 0 — Bootstrap ✅** packaging, tooling, skeleton, offline docs, LLM probe.
-- **Phase 1 — Foundation (≈1–1.5d):** config (v3.1 envs), models, Protocols, local storage
-  adapters (Chroma / NX / SQLite FTS + registry/ledger/session tables) + contract tests.
-- **Phase 2 — Clients + Offline Loader (≈2d):** embeddings/LLM clients (cache/retry/JSON/tools),
-  bundle loader + formats + metadata inference + furniture strip + table pre-parser + baseline
-  segmenter + trimmed fixtures.
-- **Phase 3 — Deterministic Learning Core (≈2d):** table state machine, UID normalization,
-  hierarchy segmentation, deterministic extractors (`MAPS_FROM`, xrefs, rules/forms, amendments,
-  stubs), chunk drafts, ledger, `learn --llm off`.
-- **Phase 4 — Lean Learning Agent + LTM Commit (≈2–3d) ✅:** `table_classifier_v1`,
-  `table_facts_v1`, unified `section_enricher_v1`; validator; contextual embeddings + commit;
-  review queue; `learn` CLI modes/budget.
-- **Phase 5 — Lean Serving + STM (≈2–3d) — MVP ✅:** retrieval (RRF + soft boost + expansion +
-  small-to-big hydration + authority context), STM sessions, tools, Serving Agent hot path,
-  deterministic verifier + conditional repair, `session_updater_v1`, CLI `query`/`ask`/`chat`/
-  `stats`; initial golden eval Hit@8 = 1.00 (gate ≥ 0.90).
-- **Phase 6 — Evaluation, Hardening & Live Integration (≈1–2d) ✅:** golden eval runner
-  (retrieval + reference bundle + multi-turn + learning/table metrics), failure-driven tuning
-  (context selection/relevance budget, expansion decay, title boost, FTS BM25 column weights,
-  table heuristics), live integration script, docs; `structure_repair_v1` remains deferred
-  (deterministic repairs + all eval gates pass).
+All components described in this document are implemented and verified:
 
-MVP (Phases 1–5) ≈ 8–10 dev-days; full (Phases 1–6) ≈ 10–12 dev-days. Storage stays all-local
-embedded; there is no Postgres/AGE/pgvector phase.
+- Config, Pydantic models, storage Protocols, and local embedded adapters (ChromaDB, NetworkX,
+  SQLite FTS5, registry/ledger/LLM cache, sessions) with contract test suites.
+- Embeddings + LLM clients (retry/cache/JSON/tools), offline post-Docling bundle loader, table
+  pre-parser, hierarchy segmenter, deterministic extractors, and UID normalization.
+- Learning Agent (`table_classifier_v1`, `table_facts_v1`, `section_enricher_v1`), validation
+  gate, contextual embeddings + LTM commit, review queue, budget/cache/idempotency, `learn` CLI.
+- Serving Agent + STM (deterministic prep, RRF + soft boost + expansion + Small-to-Big
+  hydration + authority context, tools, deterministic verifier + conditional repair,
+  `session_updater_v1`, `query`/`ask`/`chat`/`stats` CLI, `VirtualCA` facade).
+- Golden evaluation (synthetic + reference bundle, multi-turn scripts, table/learning metrics)
+  and live integration script (`scripts/integration_check.py`); failure-driven retrieval/FTS/
+  context/table-heuristic tuning; all evaluation gates pass.
+
+Storage remains all-local embedded (ChromaDB + NetworkX + SQLite); there is no
+Postgres/AGE/pgvector or external serving process.
 
 ---
 

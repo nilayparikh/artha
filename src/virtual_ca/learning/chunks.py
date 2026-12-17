@@ -6,7 +6,8 @@ provisos, explanations and clauses are independently chunked child units
 siblings hydrate at serving time (Small-to-Big). Schedules become
 ``entity_type=schedule`` chunks. Non-mapping body tables are rendered to
 Markdown and attached to their enclosing section chunk (bounded). Context
-headers use the deterministic template until Phase 4 LLM enrichment.
+headers use the deterministic template, with optional LLM-enriched headers
+from the learning enricher.
 """
 
 from __future__ import annotations

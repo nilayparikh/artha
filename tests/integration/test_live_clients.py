@@ -1,4 +1,4 @@
-"""Live gateway smoke tests (barsana embeddings + LLM).
+"""Live gateway smoke tests (configured embeddings + LLM endpoints).
 
 Requires ``VIRTUAL_CA_LIVE=1`` and the repository ``.env`` (or equivalent env
 vars). Never run in CI by default; callers are responsible for gateway usage.
@@ -23,7 +23,7 @@ pytestmark = [
 
 _requires_live = pytest.mark.skipif(
     os.environ.get("VIRTUAL_CA_LIVE") != "1",
-    reason="live barsana smoke tests require VIRTUAL_CA_LIVE=1",
+    reason="live gateway smoke tests require VIRTUAL_CA_LIVE=1",
 )
 
 

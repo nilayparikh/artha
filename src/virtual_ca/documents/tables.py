@@ -1,11 +1,12 @@
 """Deterministic table pre-parser: grids, manifests, heuristic classification.
 
-Phase 2 scope: build rectangular text grids from Docling table items (spans
-expanded), summarize shape/headers/first rows/caption/heading per table into a
-:class:`~virtual_ca.models.TableManifest`, and attach a coarse deterministic
-classification guess. The row state machine, cross-page carry-over, and
-degraded-table quarantine arrive in Phase 3; LLM classification
-(``table_classifier_v1``) arrives in Phase 4.
+Builds rectangular text grids from Docling table items (spans expanded),
+summarizes shape/headers/first rows/caption/heading per table into a
+:class:`~virtual_ca.models.TableManifest`, and attaches a coarse deterministic
+classification guess. Row-level parsing/cross-page carry-over and
+degraded-table quarantine are handled by the mapping row state machine; LLM
+classification (``table_classifier_v1``) refines uncertain manifests during
+enrichment.
 """
 
 from __future__ import annotations
@@ -219,7 +220,7 @@ def guess_classification(
     n_cols: int,
     first_rows: list[list[str]],
 ) -> tuple[TableClassification, float, str] | None:
-    """Deterministic heuristic table guess (LLM classifier refines in Phase 4)."""
+    """Deterministic heuristic table guess (refined by the LLM classifier during enrichment)."""
     if looks_rotated(first_rows[:2]):
         return (
             "degraded_unreadable",

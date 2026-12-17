@@ -1,4 +1,4 @@
-"""LLM-guided learning enrichment (Phase 4) — 3 unified prompts only.
+"""LLM-guided learning enrichment — 3 unified prompts only.
 
 Stages (all outputs pass the deterministic validation gate before commit):
 

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Initial golden retrieval set for the offline synthetic evaluation KB (Phase 5).",
+  "description": "Golden retrieval set for the offline synthetic evaluation KB.",
   "cases": [
     {
       "id": "direct-01",

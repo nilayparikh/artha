@@ -1,4 +1,4 @@
-"""Live integration check against the barsana gateway (embeddings + LLM).
+"""Live integration check against the configured gateway (embeddings + LLM).
 
 Steps:
 1. ``/models`` endpoint + chat / JSON-mode / tool-call smoke for ``qwen3.8-flash-next``.

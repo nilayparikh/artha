@@ -18,7 +18,7 @@ previous selection is kept, so table-of-contents rows, schedule mineral
 lists, and cross-references with out-of-sequence numbers are skipped instead
 of displacing the real body headings. Without ``expected``, candidates are
 kept in strictly increasing first-occurrence order. Proviso/explanation
-sub-splitting arrives in Phase 3.
+sub-splitting is provided separately via ``split_sub_units``.
 """
 
 from __future__ import annotations

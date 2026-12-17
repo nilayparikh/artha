@@ -1,9 +1,9 @@
 """Local regression against the real reference bundle (skipped when absent).
 
 ``data/examples/income-tax-act-2025-india/`` is git-ignored; these assertions
-pin Phase 2 acceptance (canonical blocks, 303 tables, furniture stripping),
-baseline segmentation, and the Phase 3 deterministic learn (536 mapping rows,
-43 degraded rotated tables excluded, validated zero-reject commit).
+cover canonical blocks (303 tables, furniture stripping), baseline
+segmentation, and deterministic learn (536 mapping rows, 43 degraded rotated
+tables excluded, validated zero-reject commit).
 """
 
 from __future__ import annotations
@@ -64,7 +64,7 @@ def test_reference_bundle_baseline_segmentation() -> None:
     assert result.sections[0].page_no == 84
     assert result.sections[-1].section_number == 536
     missing = [w for w in result.warnings if w.startswith("sections not detected")]
-    assert len(missing) == 1  # baseline report; Phase 3 targets 536/536 or reported misses
+    assert len(missing) == 1  # baseline report; deterministic learn reports misses
 
 
 def test_reference_bundle_deterministic_learn(tmp_path: Path) -> None:

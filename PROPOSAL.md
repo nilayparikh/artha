@@ -24,7 +24,7 @@
 14. [Testing, Evaluation & Acceptance Gates](#14-testing-evaluation--acceptance-gates)
 15. [Observability, Cost & Privacy](#15-observability-cost--privacy)
 16. [Risks & Mitigations](#16-risks--mitigations)
-17. [Phased Implementation Plan (MVP-First)](#17-phased-implementation-plan-mvp-first)
+17. [Implementation Status](#17-implementation-status)
 18. [End-to-End Walkthroughs](#18-end-to-end-walkthroughs)
 19. [Future Extensions](#19-future-extensions)
 
@@ -54,9 +54,9 @@ The v3 draft was reviewed and six concrete flaws were fixed before coding:
 | 5 | **False-positive verification failures:** requiring every plain-text section mention to be a retrieved chunk breaks on self-referential statutory text and stubs | Strict `[uid]` validation against retrieved/hydrated/1-hop expanded context blocks; plain-text statutory mentions validated against the **union of retrieved UIDs, 1-hop graph nodes (including stubs), and identifiers/numbers appearing verbatim in retrieved context text**. |
 | 6 | **Stub blindness:** un-ingested prior laws (`ITA_1961`, `ITR_2026`) exist only as stubs; model could fill them from pretraining | Tools and context expose **`has_full_text: false`** on stubs; `serving_agent_system_v1` is instructed to state *"Mapped from 1961 Act Section X (full 1961 statutory text not yet loaded in KB)"* rather than inventing prior-law content. |
 
-**Delivery order change:** build an **MVP vertical slice first** — Phases 1 → 2 → 3 → lean 4 → lean 5 — getting `learn --llm auto` + `chat` working end-to-end on `ITA_2025` in ~8–10 days. `structure_repair_v1` is deferred until the local golden eval set reaches **Hit@8 ≥ 0.90**.
+**Delivery approach:** build an **end-to-end vertical slice first** — deterministic ingestion + learning + serving — getting `learn --llm auto` + `chat` working end-to-end on `ITA_2025` before evaluation hardening. `structure_repair_v1` is deferred until the local golden eval set reaches **Hit@8 ≥ 0.90**.
 
-**v3.2 storage decision:** Postgres + Apache AGE + pgvector (formerly Phase 7) and Docker assets are **removed**. Long-Term Memory is exclusively the **all-local embedded stack** — ChromaDB (vectors), NetworkX `graph.json`, SQLite FTS5/metadata/ledger/cache `fts.db`, SQLite `sessions.db` — running in-process with no database server, no Docker, and no separate serving process. `STORAGE_BACKEND`, `DATABASE_URL`, and `POSTGRES_*` settings are removed; stale env vars are ignored.
+**v3.2 storage decision:** Postgres + Apache AGE + pgvector and Docker assets are **removed**. Long-Term Memory is exclusively the **all-local embedded stack** — ChromaDB (vectors), NetworkX `graph.json`, SQLite FTS5/metadata/ledger/cache `fts.db`, SQLite `sessions.db` — running in-process with no database server, no Docker, and no separate serving process. `STORAGE_BACKEND`, `DATABASE_URL`, and `POSTGRES_*` settings are removed; stale env vars are ignored.
 
 Cleanup applied: `PRAPOSAL.md` renamed to `PROPOSAL.md`; duplicate `entity_type` key removed from the metadata list.
 
@@ -97,7 +97,7 @@ Cleanup applied: `PRAPOSAL.md` renamed to `PROPOSAL.md`; duplicate `entity_type`
 | STM accuracy (scripted dialogues) | ≥ 0.95 slot extraction accuracy; 0 cross-session leakage |
 | Serving latency (reference KB) | `query` p50 < 1 s; `ask`/`chat` hot path **1–2 LLM calls** (post-turn updater after answer), tool calls ≤ 4 |
 | Idempotency | Re-learning unchanged bundle makes 0 new graph nodes/edges and 0 LLM calls |
-| Offline unit tests | All pass with no network; live integration passes against `barsana` |
+| Offline unit tests | All pass with no network; live integration passes against the configured gateway |
 
 ---
 
@@ -176,8 +176,8 @@ Cleanup applied: `PRAPOSAL.md` renamed to `PROPOSAL.md`; duplicate `entity_type`
 | Graph | **NetworkX `MultiDiGraph`** → atomic `graph.json` | `nx.node_link_data`/`graph` with explicit `edges="edges"`; in-process |
 | Lexical | **SQLite FTS5** (`fts.db`) | BM25; sanitized queries; `80C`, `194J`, `3CD`, `2(1)`; in-process |
 | Sessions/ledger/cache | SQLite (`sessions.db`, metadata tables in `fts.db`) | STM, document registry, learning ledger, LLM cache |
-| Embeddings | `qwen3-embedding-4b` @ `http://barsana/gomodel/v1/embeddings` | 2,560 dims; instruction-aware queries |
-| LLM | **`qwen3.8-flash-next`** @ `http://barsana/gomodel/v1/` | 262,144 context / 32,768 output; JSON mode + tools; `content` + `reasoning_content` |
+| Embeddings | `qwen3-embedding-4b` @ `https://your-gateway.example/v1/embeddings` | 2,560 dims; instruction-aware queries |
+| LLM | **`qwen3.8-flash-next`** @ `https://your-gateway.example/v1/` | 262,144 context / 32,768 output; JSON mode + tools; `content` + `reasoning_content` |
 | Orchestration | Custom lean orchestrator (no LangChain/LlamaIndex) | Deterministic flow, validation gates, cache, bounded tool loop |
 | Testing | pytest, pytest-asyncio, pytest-cov, `httpx.MockTransport` | Offline unit; live/integration markers |
 | Quality | ruff, mypy strict, pre-commit, GitHub Actions | Already configured |
@@ -449,9 +449,9 @@ Last `STM_MAX_TURNS` (8) turns verbatim; when buffer exceeds `STM_SUMMARY_TRIGGE
 
 ## 10. External Service Contracts & Prompt Inventory
 
-### 10.1 Gateway (`barsana/gomodel/v1`, OpenAI-compatible)
+### 10.1 Gateway (OpenAI-compatible endpoint)
 
-- Base `http://barsana/gomodel/v1/` (slash-normalized); auth `Authorization: Bearer <key>` from `EMBEDDING_API_KEY` (optional `LLM_API_KEY` override).
+- Base URL from `LLM_BASE_URL` (placeholder `https://your-gateway.example/v1/`; slash-normalized); auth `Authorization: Bearer <key>` from `EMBEDDING_API_KEY` (optional `LLM_API_KEY` override).
 - **Embeddings:** `POST /v1/embeddings`, `model=qwen3-embedding-4b`, `encoding_format=float`, validate dim 2,560; batch 16; retries/backoff/jitter on 408/409/429/5xx + transport; Qwen3 query format `Instruct: <EMBEDDING_QUERY_INSTRUCTION>\nQuery: <query>`; documents embedded raw with contextual header prepended.
 - **LLM:** `POST /v1/chat/completions`, `model=qwen3.8-flash-next`; live-verified: 262,144 context, 32,768 max output, `function_calling`, `reasoning`, `structured_output`, JSON mode works; returns `content` + `reasoning_content`.
   - Structured calls: `temperature=0`, JSON mode/schema, Pydantic validation; reasoning excluded from memory/answers but usage tracked; handle empty `content` with token-budget retry.
@@ -483,7 +483,7 @@ Last `STM_MAX_TURNS` (8) turns verbatim; when buffer exceeds `STM_SUMMARY_TRIGGE
 | `LOCAL_KB_DIR` | `./.local_kb` | All-local embedded storage: Chroma, graph.json, fts.db, sessions.db |
 | `DOCUMENTS_DIR` | `./data/examples` | Offline bundles root |
 | `EMBEDDING_API_URL`, `EMBEDDING_MODEL=qwen3-embedding-4b`, `EMBEDDING_DIM=2560`, `EMBEDDING_API_KEY`, `EMBEDDING_BATCH_SIZE=16`, `EMBEDDING_TIMEOUT_SECONDS=120`, `EMBEDDING_MAX_RETRIES=3`, `EMBEDDING_QUERY_INSTRUCTION` | current | Embeddings + gateway key |
-| `LLM_BASE_URL=http://barsana/gomodel/v1`, `LLM_MODEL=qwen3.8-flash-next`, `LLM_API_KEY` (blank → EMBEDDING_API_KEY), `LLM_ENABLED=true`, `LLM_TIMEOUT_SECONDS=180`, `LLM_MAX_RETRIES=3`, `LLM_MAX_OUTPUT_TOKENS=4096`, `LLM_TEMPERATURE=0`, `LLM_CONCURRENCY=2`, `LLM_CACHE_ENABLED=true`, `LLM_MIN_CONFIDENCE=0.6` | current | LLM client & validation |
+| `LLM_BASE_URL=https://your-gateway.example/v1`, `LLM_MODEL=qwen3.8-flash-next`, `LLM_API_KEY` (blank → EMBEDDING_API_KEY), `LLM_ENABLED=true`, `LLM_TIMEOUT_SECONDS=180`, `LLM_MAX_RETRIES=3`, `LLM_MAX_OUTPUT_TOKENS=4096`, `LLM_TEMPERATURE=0`, `LLM_CONCURRENCY=2`, `LLM_CACHE_ENABLED=true`, `LLM_MIN_CONFIDENCE=0.6` | current | LLM client & validation |
 | `LLM_MAX_CALLS_PER_DOC` | **`1500`** | Learning call budget guard (scales to `max(cap, sections + tables + 50)`) |
 | `LEARN_LLM_MODE` | `auto` | Default learning LLM mode (`auto|off|full`) |
 | `STM_MAX_TURNS` | `8` | Verbatim turns kept in STM |
@@ -526,45 +526,47 @@ virtual-ca/
 ├── pyproject.toml
 ├── .env.example / .env
 ├── data/examples/           # offline bundles (git-ignored)
-├── scripts/integration_check.py                  # Phase 6
+├── scripts/integration_check.py
 ├── src/virtual_ca/
 │   ├── __init__.py, cli.py, py.typed
-│   ├── config.py            # pydantic-settings (Phase 1)
-│   ├── models.py            # SourceDocument, Chunk, Table, Graph, MemoryNote, Query/Answer, STM (Phase 1)
+│   ├── config.py            # pydantic-settings
+│   ├── models.py            # SourceDocument, Chunk, Table, Graph, MemoryNote, Query/Answer, STM
 │   ├── clients/
-│   │   ├── embeddings.py    # Qwen3 embedding client (Phase 2)
-│   │   └── llm.py           # chat/JSON/tools/cache/usage (Phase 2)
-│   ├── prompts/             # 6 versioned prompt templates + hashes (Phase 4-5)
+│   │   ├── embeddings.py    # Qwen3 embedding client
+│   │   └── llm.py           # chat/JSON/tools/cache/usage
+│   ├── prompts/             # 6 versioned prompt templates + hashes
 │   ├── documents/
-│   │   ├── loader.py        # bundle discovery + SourceDocument builder (Phase 2)
-│   │   ├── formats.py       # Docling JSON variants, MD fallback, metadata inference (Phase 2)
-│   │   ├── tables.py        # grid builder, classifier routing, row state machine (Phase 2-3)
-│   │   ├── segmentation.py  # hierarchy splitter incl. provisos/explanations (Phase 3)
-│   │   └── normalize.py     # identifiers → UIDs, applicability vocab (Phase 3)
+│   │   ├── loader.py        # bundle discovery + SourceDocument builder
+│   │   ├── formats.py       # Docling JSON variants, MD fallback, metadata inference
+│   │   ├── tables.py        # grid builder, classifier routing, row state machine
+│   │   ├── segmentation.py  # hierarchy splitter incl. provisos/explanations
+│   │   └── normalize.py     # identifiers → UIDs, applicability vocab
 │   ├── learning/
-│   │   ├── agent.py         # LearningAgent orchestrator + modes (Phase 3-4)
-│   │   ├── extractors.py    # deterministic mapping/xref/footnote/amendment extractors (Phase 3)
-│   │   ├── enrichment.py    # table_classifier, table_facts, section_enricher (Phase 4)
-│   │   ├── validator.py     # ProposalValidator (schema/UID/evidence/numeric) (Phase 4)
-│   │   ├── memory.py        # LTM committer + contextual embedding batches (Phase 4)
-│   │   └── ledger.py        # runs/items/review queue, incremental skip (Phase 3-4)
+│   │   ├── agent.py         # LearningAgent orchestrator + modes
+│   │   ├── extractors.py    # deterministic mapping/xref/footnote/amendment extractors
+│   │   ├── enrichment.py    # table_classifier, table_facts, section_enricher
+│   │   ├── validator.py     # ProposalValidator (schema/UID/evidence/numeric)
+│   │   ├── committer.py     # LTM committer + contextual embedding batches
+│   │   ├── chunks.py        # statutory chunk drafts
+│   │   └── proposals.py     # strict Pydantic proposal schemas
 │   ├── serving/
-│   │   ├── analyzer.py      # deterministic citation extraction (Phase 5)
-│   │   ├── rrf.py           # RRF fusion + soft applicability boost (Phase 5)
-│   │   ├── retrieval.py     # hybrid search + graph traversal + expansion + hydration (Phase 5)
-│   │   ├── stm.py           # session store, profile, working memory, buffer/summary (Phase 5)
-│   │   ├── tools.py         # tool schemas + execution (+ has_full_text) (Phase 5)
-│   │   ├── verifier.py      # deterministic citation/mapping/stub verification (Phase 5)
-│   │   ├── agent.py         # ServingAgent loop + repair + updater (Phase 5)
-│   │   └── context.py       # authority ordering + provenance rendering (Phase 5)
+│   │   ├── analyzer.py      # deterministic citation extraction
+│   │   ├── rrf.py           # RRF fusion + soft applicability boost
+│   │   ├── retrieval.py     # hybrid search + graph traversal + expansion + hydration
+│   │   ├── stm.py           # session store, profile, working memory, buffer/summary
+│   │   ├── tools.py         # tool schemas + execution (+ has_full_text)
+│   │   ├── verifier.py      # deterministic citation/mapping/stub verification
+│   │   ├── agent.py         # ServingAgent loop + repair + updater
+│   │   └── context.py       # authority ordering + provenance rendering
+│   ├── app.py               # VirtualCA facade
 │   └── storage/
-│       ├── protocols.py, factory.py  # VectorStore, GraphStore, FTSStore, registry/ledger, SessionStore (Phase 1)
-│       └── local/           # embedded chroma, networkx, sqlite FTS + metadata/session tables (Phase 1/5)
+│       ├── protocols.py, factory.py  # VectorStore, GraphStore, FTSStore, registry/ledger, SessionStore
+│       └── local/           # embedded chroma, networkx, sqlite FTS + metadata/session tables
 └── tests/
     ├── unit/
     ├── integration/
     ├── fixtures/            # synthetic + trimmed DoclingDocument fixtures
-    └── eval/                # golden queries + expected citations/mappings (Phase 6)
+    └── eval/                # golden queries + expected citations/mappings
 ```
 
 ---
@@ -581,13 +583,13 @@ virtual-ca/
 - **LLM/validator (`MockTransport`):** JSON mode, `reasoning_content`/empty content handling, retries, cache hits, tool parsing; validator rejects bad schema/disallowed labels/unknown UID/false evidence quote/mismatched numeric facts; accepted proposals idempotent; table classifier batching ≤ 10; budget cap stops with resumable ledger.
 - **Serving:** citations, RRF + soft boost (no hard LLM filter!), authority order, provenance; **small-to-big hydration** (proviso hit returns parent section + siblings); tools `has_full_text` on stubs; deterministic verifier: strict `[uid]`, union-based plain-text mention check, mapping flags, stub disclosure, groundedness; repair only on hard failure; STM slots/override/evidence, working-memory reference ("second proviso"), rolling summary via `session_updater_v1`, session isolation/TTL; prompt call-count assertions (hot path ≤ 2 LLM calls on scripted turn; updater after).
 
-### 14.2 Golden evaluation set (Phase 6, `tests/eval/`)
+### 14.2 Golden evaluation set (`tests/eval/`)
 
 ~30–40 curated queries + multi-turn scripts: direct lookups, 1961↔2025 mappings (direct/split/merged/new/omitted), rules/forms, rate/slab/threshold, conceptual, follow-ups. Metrics: Hit@8, MRR, mapping-pair recall, citation resolution rate (100%), unsupported claim rate (0%), mapping-flag completeness (100%), stub disclosure accuracy, STM slot accuracy/follow-up resolution, table classification accuracy, learning token/cost/latency. **Gate: Hit@8 ≥ 0.90 (release gate).**
 
 ### 14.3 Integration & live checks (`scripts/integration_check.py`)
 
-1. `/gomodel/v1/models` + chat + JSON-mode + tool-call smoke (`qwen3.8-flash-next`).
+1. `GET <LLM_BASE_URL>/models` + chat + JSON-mode + tool-call smoke (`qwen3.8-flash-next`).
 2. Embeddings dim == 2560.
 3. Mini offline learn (trimmed fixture) → query/ask with live LLM → citations valid.
 4. Optional real-bundle learn report + `stats`. Non-zero exit on failure; keys never printed.
@@ -621,78 +623,48 @@ virtual-ca/
 
 ---
 
-## 17. Phased Implementation Plan (MVP-First)
+## 17. Implementation Status
 
-Estimates are indicative; every phase ends with green `ruff`, `mypy`, `pytest`, updated `AGENTS.md`.
+All components in this blueprint are implemented and verified; every change ends with green
+`ruff`, `mypy`, `pytest`, and updated `AGENTS.md`.
 
-### Phase 0 — Bootstrap ✅ (done)
+- **Foundation:** config (all env vars incl. v3.1 additions; URL normalization; key fallback),
+  Pydantic models (SourceDocument/Block, Table/TableManifest, Chunk, Graph, Applicability,
+  MemoryNote, Query/Answer/Verification, Session), Protocols (`VectorStore`, `GraphStore`,
+  `FTSStore`, `DocumentRegistry`, `LearningLedger`, `SessionStore`), local adapters (Chroma,
+  NetworkX, SQLite FTS + metadata tables), contract tests.
+- **Clients + Offline Smart Loader:** embedding client; LLM client (chat/JSON/tools,
+  `reasoning_content`, cache, usage, retries, concurrency); bundle loader + format adapters
+  (raw/wrapped/MD/metadata inference, `body.children` order, furniture strip); deterministic
+  table pre-parser + `TableManifest`; baseline segmenter; trimmed fixtures; prompt registry.
+- **Deterministic Learning Core:** table/row state machine (row typing, header state, cross-page
+  carry-over, spans, repairs, mapping types); normalization/UIDs; hierarchy segmentation
+  (sections/provisos/explanations/chapters/schedules/rules/forms/footnotes); deterministic
+  extractors (`MAPS_FROM`, `CROSS_REFERENCES`, `IMPLEMENTED_BY`, `PRESCRIBES`, `AMENDED_BY`,
+  stubs); chunk drafts; ledger; `learn --llm off`.
+- **Learning Agent + LTM Commit:** `table_classifier_v1` (batched), `table_facts_v1`,
+  `section_enricher_v1` (1 unified call/section: context header + applicability + concepts +
+  implicit links + summary); validator (all gates); contextual embedding batches + LTM commit
+  (graph/FTS/Chroma, reconciliation, report); review queue; `learn` CLI (`--llm auto|off|full`,
+  `--dry-run`, `--force`); budget cap (`LLM_MAX_CALLS_PER_DOC=1500`); memory notes (`summary`,
+  `mapping_explanation`, `table_fact`) retrievable.
+- **Serving Agent + STM:** deterministic citation extraction; RRF + applicability soft boost;
+  graph traversal + 1-hop expansion; small-to-big hydration; authority context assembly; STM
+  (`SQLiteSessionStore`, profile/working memory/buffer+summary); Serving Agent with 4 tools +
+  bounded loop; deterministic verifier + conditional repair; `session_updater_v1`; CLI `query`,
+  `ask`, `chat`, `stats`.
+- **Evaluation, hardening & live integration:** golden evaluation runner (`tests/eval/`),
+  metrics report (`tests/eval/eval_report.json`), failure-driven tuning (context selection/
+  budgets, expansion decay, title boost, FTS BM25 column weights, table heuristics),
+  `structure_repair_v1` deferred (deterministic repairs leave no eval gaps), live
+  `scripts/integration_check.py` (`/models` + chat/JSON/tool smoke, 2,560-dim embeddings, mini
+  learn → query/ask, optional real bundle).
 
-Packaging, tooling, package skeleton, offline bundle docs, `.env` key, LLM live probe.
-
-### Phase 1 — Foundation (≈1–1.5 days)
-
-Config (all env vars incl. v3.1 additions; URL normalization; key fallback), Pydantic models
-(SourceDocument/Block, Table/TableManifest, Chunk, Graph, Applicability, MemoryNote, Query/Answer/
-Verification, Session), Protocols (`VectorStore`, `GraphStore`, `FTSStore`, `DocumentRegistry`,
-`LearningLedger`, `SessionStore`), local adapters (Chroma, NetworkX, SQLite FTS + metadata tables).
-**Accept:** contract tests + config tests green; 2,560-dim fake vector round-trip; graph 1–2 hop;
-FTS identifiers; idempotent upserts.
-
-### Phase 2 — Clients + Offline Smart Loader (≈2 days)
-
-Embedding client; LLM client (chat/JSON/tools, `reasoning_content`, cache, usage, retries, concurrency);
-bundle loader + format adapters (raw/wrapped/MD/metadata inference, `body.children` order, furniture
-strip); deterministic table pre-parser + `TableManifest`; baseline segmenter; trimmed fixtures from
-reference bundle; prompt registry skeleton.
-**Accept:** reference bundle loads to canonical blocks/303 tables; `MockTransport` tests; env-gated
-live smoke (embeddings dim + LLM chat/JSON/tools).
-
-### Phase 3 — Deterministic Learning Core (≈2 days)
-
-Table/row state machine (row typing, header state, cross-page carry-over, spans, repairs, mapping types);
-normalization/UIDs; hierarchy segmentation (sections/provisos/explanations/chapters/schedules/rules/forms/
-footnotes); deterministic extractors (`MAPS_FROM`, `CROSS_REFERENCES`, `IMPLEMENTED_BY`, `PRESCRIBES`,
-`AMENDED_BY`, stubs); chunk drafts; ledger; `learn --llm off`.
-**Accept:** reference-bundle assertions pass; deterministic graph + chunks built; idempotent re-run
-0 net changes.
-
-### Phase 4 — Lean Learning Agent + LTM Commit (≈2–3 days) — *(unified 3-prompt learning)* ✅ (done)
-
-`table_classifier_v1` (batched), `table_facts_v1`, `section_enricher_v1` (1 unified call/section:
-context header + applicability + concepts + implicit links + summary); validator (all gates);
-contextual embedding batches + LTM commit (graph/FTS/Chroma, reconciliation, report); review queue;
-`learn` CLI (`--llm auto|off|full`, `--dry-run`, `--force`); budget cap (`LLM_MAX_CALLS_PER_DOC=1500`).
-**Accept:** full LTM built for `income-tax-act-2025-india`; all proposals validated/audited; unchanged
-re-run 0 LLM calls; memory notes (`summary`, `mapping_explanation`, `table_fact`) retrievable.
-
-### Phase 5 — Lean Serving + STM (≈2–3 days) — **MVP milestone** ✅ (done)
-
-Deterministic citation extraction; RRF + applicability soft boost; graph traversal + 1-hop expansion;
-small-to-big hydration; authority context assembly; STM (`SQLiteSessionStore`, profile/working memory/
-buffer+summary); Serving Agent with 4 tools + bounded loop; deterministic verifier + conditional repair;
-`session_updater_v1`; CLI `query`, `ask`, `chat`, `stats`.
-**Accept:** `learn --llm auto` + `chat` works end-to-end on `ITA_2025`; scripted multi-turn dialogue
-(profile + "second proviso" + stub disclosure) passes; hot path ≤ 2 LLM calls; citations 100% valid;
-small-to-big hydration verified; gate: **local golden eval Hit@8 ≥ 0.90** (initial eval built here).
-
-### Phase 6 — Evaluation, Hardening & Live Integration (≈1–2 days) ✅ (done)
-
-Golden evaluation runner (`tests/eval/`), metrics report (`tests/eval/eval_report.json`),
-failure-driven tuning (context selection/budgets, expansion decay, title boost, FTS BM25
-column weights, table heuristics), `structure_repair_v1` deferred (deterministic repairs leave
-no eval gaps), live `scripts/integration_check.py` (barsana `/models` + chat/JSON/tool smoke,
-2,560-dim embeddings, mini learn → query/ask, optional real bundle).
-**Accept:** eval thresholds from §3 met (all gates pass; synthetic Hit@8 1.000, reference
+**Acceptance:** eval thresholds from §3 met (all gates pass; synthetic Hit@8 1.000, reference
 Hit@8 1.000, mapping-pair recall 1.000, citation resolution 100%, unsupported claims 0%,
 mapping flags 100%, stub disclosure 100%, STM slots 100%, table classification 100%);
-integration script passes live; docs updated.
-
-**Total:** MVP (Phases 1–5) ≈ 8–10 dev-days; full (Phases 1–6) ≈ 10–12 dev-days. Storage remains
-all-local embedded (ChromaDB + NetworkX + SQLite); there is no Postgres/AGE/pgvector phase.
-
-```text
-Phase 1 ─► Phase 2 ─► Phase 3 ─► Phase 4 ─► Phase 5 (MVP) ─► Phase 6 (eval gate Hit@8 ≥ 0.90 + live integration)
-```
+integration script passes live; docs updated. Storage remains all-local embedded (ChromaDB +
+NetworkX + SQLite); there is no Postgres/AGE/pgvector or external serving process.
 
 ---
 
@@ -744,4 +716,4 @@ Turn 2: "Does the second proviso apply if turnover is under 10 crore?"
 
 ---
 
-*This v3.2 proposal is now folded into `ARCHITECTURE.md` v3.2. Implementation starts at Phase 1.*
+*This v3.2 proposal is folded into `ARCHITECTURE.md` v3.2 and is fully implemented.*

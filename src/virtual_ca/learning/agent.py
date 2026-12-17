@@ -1,9 +1,8 @@
 """Learning Agent: bundle → validated LTM commit (graph + FTS + vectors).
 
-Phase 3 deterministic pipeline (fingerprint/registry skip, table manifests,
-mapping table state machine, expected-sequence segmentation, hierarchy
-extraction, deterministic graph, chunk drafts, validation) is extended in
-Phase 4 with:
+Deterministic pipeline (fingerprint/registry skip, table manifests, mapping
+table state machine, expected-sequence segmentation, hierarchy extraction,
+deterministic graph, chunk drafts, validation) combined with:
 
 - the three unified LLM prompts (``table_classifier_v1`` batched,
   ``table_facts_v1``, ``section_enricher_v1``) for ``auto``/``full`` modes,

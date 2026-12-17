@@ -58,7 +58,7 @@ class Settings(BaseSettings):
     documents_dir: Path = Path("./data/examples")
 
     # --- Embeddings (OpenAI-compatible API, qwen3-embedding-4b) ---
-    embedding_api_url: str = "http://barsana/gomodel/v1/embeddings"
+    embedding_api_url: str = "https://your-gateway.example/v1/embeddings"
     embedding_model: str = Field(default="qwen3-embedding-4b", min_length=1)
     embedding_dim: int = Field(default=2560, gt=0)
     embedding_api_key: SecretStr = Field(default_factory=lambda: SecretStr(""))
@@ -71,7 +71,7 @@ class Settings(BaseSettings):
     )
 
     # --- LLM (OpenAI-compatible chat completions; same gateway) ---
-    llm_base_url: str = "http://barsana/gomodel/v1"
+    llm_base_url: str = "https://your-gateway.example/v1"
     llm_model: str = Field(default="qwen3.8-flash-next", min_length=1)
     llm_api_key: SecretStr = Field(default_factory=lambda: SecretStr(""))
     llm_enabled: bool = True

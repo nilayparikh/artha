@@ -1,7 +1,7 @@
-"""Versioned prompt templates and registry (6 prompts total across phases).
+"""Versioned prompt templates and registry (6 prompts total).
 
-Phase 4 registers the three learning prompts; Phase 5 adds the serving
-prompts (``serving_agent_system_v1``, ``session_updater_v1``,
+Includes the three learning prompts and the three serving prompts
+(``serving_agent_system_v1``, ``session_updater_v1``,
 ``answer_repair_v1``).
 """
 

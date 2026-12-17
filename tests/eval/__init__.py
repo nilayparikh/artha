@@ -1,1 +1,1 @@
-"""Golden evaluation harness (initial Phase 5 retrieval eval; expanded in Phase 6)."""
+"""Golden evaluation harness for the offline synthetic and reference-bundle evaluations."""

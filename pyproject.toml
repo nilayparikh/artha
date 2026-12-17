@@ -61,7 +61,7 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 markers = [
   "integration: tests requiring local services or external resources",
-  "live: tests that call the live barsana embedding / LLM services",
+  "live: tests that call the configured live embedding / LLM services",
 ]
 
 [tool.coverage.run]

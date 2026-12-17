@@ -4,63 +4,29 @@ Self-hosted, offline-document **Learning + Serving** GraphRAG backend for Indian
 statutes: ICAI **Income-tax Act, 2025 / Income-tax Rules, 2026** compendiums and historical
 **Income-tax Act, 1961 / Income-tax Rules, 1962** and Finance Acts.
 
-- Authoritative design (v3.2): [`ARCHITECTURE.md`](ARCHITECTURE.md)
-- End-to-end implementation blueprint / phases / STM / eval: [`PROPOSAL.md`](PROPOSAL.md)
-- Repository conventions, invariants & progress: [`AGENTS.md`](AGENTS.md)
+## What it does
 
-> **Status:** **Phases 0–6 complete (all delivery phases).** Architecture v3.2 adopted (offline
-> post-Docling bundles, dual-loop Learning + Serving agent, Short-Term Memory, contextual
-> retrieval, small-to-big hydration, `qwen3.8-flash-next`, **all-local embedded storage — no
-> Postgres/AGE/pgvector, no Docker, no serving process**). Config, data models, storage
-> Protocols, the local embedded backend (ChromaDB / NetworkX / SQLite FTS5 +
-> registry/ledger/sessions), the embeddings + LLM gateway clients (retry/cache/JSON/tools), the
-> offline smart loader (raw/wrapped/Markdown bundles, furniture stripping, table pre-parser,
-> run-in section segmenter), the **deterministic learning core** (UID normalization,
-> comparative-mapping row state machine, hierarchy sub-unit splitting, graph/chunk extraction,
-> validation gate, ledger), the **lean Learning Agent + LTM commit** (versioned 3-prompt
-> registry, strict proposal validation gates, table facts, unified section enrichment,
-> contextual embeddings + Chroma vectors, review queue, budget/cache handling, `learn --llm
-> auto|off|full` + `review` CLI), the **lean Serving + STM stack** (`serving/`: deterministic
-> citation analysis, RRF + soft applicability boost, graph 1-hop expansion, Small-to-Big
-> hydration, authority context assembly, 4 strict tools, deterministic verifier + one-shot
-> repair, STM sessions/profile/working memory/rolling summary, `session_updater_v1`,
-> `query`/`ask`/`chat`/`stats` CLI, `VirtualCA` facade), and **Phase 6 evaluation + hardening +
-> live integration** (expanded golden eval with multi-turn scripts, reference-bundle eval and
-> metrics report, tuning, `scripts/integration_check.py`) are implemented with 372 offline
-> tests.
-
-## Architecture at a glance
-
-No live `docling-serve` dependency. Documents are provided as **offline post-Docling bundles**
-(Docling JSON + Markdown + optional `metadata.json`/artifacts) in `data/examples/`.
-
-| Part | What it does |
-|---|---|
-| **Learning** | Smart offline loader (Docling JSON variants, Markdown fallback, metadata inference) → hierarchy segmentation (sub-sections, provisos, explanations) → deterministic table/graph/cross-reference extraction → 3 unified LLM prompts (`table_classifier_v1`, `table_facts_v1`, `section_enricher_v1`) for table classification, contextual headers, applicability, concepts, implicit links & summaries → validation gate → contextual embeddings + graph + FTS |
-| **Serving** | Short-Term Memory (taxpayer profile, active legal context, rolling conversation summary) + deterministic prep → 1–2-call tool-using Serving Agent (`resolve_mapping`, `get_section_neighborhood`, `hybrid_search`, `get_chunk`) → RRF + soft applicability boost + small-to-big hydration → deterministic self-verification (citations, mapping flags, stub disclosure) → grounded answer with `[uid]` citations |
-
-| Layer | All-local embedded stack (in-process, under `LOCAL_KB_DIR`) |
-|---|---|
-| Vector store | ChromaDB embedded `PersistentClient` (precomputed 2,560-dim vectors, cosine) |
-| Knowledge graph | NetworkX `MultiDiGraph` → atomic `graph.json` |
-| Keyword search | SQLite `FTS5` (`fts.db`, BM25) |
-| Metadata / ledger / cache / sessions | SQLite (`fts.db`, `sessions.db`) |
-| Embeddings | `qwen3-embedding-4b` (OpenAI-compatible, 2,560 dims) |
-| LLM | `qwen3.8-flash-next` at `barsana/gomodel/v1` (OpenAI-compatible; 262k context, JSON mode, tools) |
-
-All storage access goes through `VectorStore`, `GraphStore`, and `FTSStore` `Protocol` interfaces.
-Storage is exclusively local and embedded — no database server, Docker, or separate serving
-process; the only network dependency is the embeddings/LLM gateway.
+- **Learning Agent** — reads offline post-Docling document bundles, reconstructs statutory
+  structure (sections, sub-sections, provisos, explanations, schedules, tables, mappings),
+  uses an LLM for validated enrichment (table classification/facts, contextual headers,
+  applicability, concepts, summaries), and commits long-term memory to the local knowledge base.
+- **Serving Agent** — answers questions over the local knowledge base using hybrid retrieval
+  (vector + keyword + knowledge graph), short-term memory for multi-turn sessions, a bounded
+  tool-using LLM loop, and deterministic self-verification of citations, mapping flags and
+  stub disclosures.
+- **All-local embedded storage** — ChromaDB (vectors), NetworkX (graph), SQLite FTS5
+  (keyword search) and SQLite sessions live under `LOCAL_KB_DIR`; no database server, Docker,
+  or separate serving process is required. The embeddings/LLM gateway is the only network
+  dependency.
 
 ## Prerequisites
 
-- Python **3.10+** (repo `.venv` uses Python 3.10.11)
-- Network access to the `barsana` OpenAI-compatible gateway (embeddings + LLM), configured in `.env`
-- No database server, Docker, or separate serving process is required (all storage is embedded)
+- Python **3.10+**
+- Network access to an OpenAI-compatible gateway providing embeddings and chat completions,
+  configured in `.env`
+- No database server, Docker, or separate serving process is required
 
-## Quick start (Windows / PowerShell)
-
-The virtualenv and `.env` already exist in this workspace. To recreate from scratch:
+## Installation
 
 ```powershell
 # 1. Create / activate the virtualenv
@@ -69,28 +35,31 @@ The virtualenv and `.env` already exist in this workspace. To recreate from scra
 # 2. Install the package in editable mode with dev extras
 python -m pip install -e ".[dev]"
 
-# 3. Create your local env file (already present; never commit .env)
+# 3. Create your local environment file (never commit .env)
 Copy-Item .env.example .env
-#    -> fill in EMBEDDING_API_KEY (gateway key; also used for LLM unless LLM_API_KEY is set)
+#    -> edit endpoints and fill in EMBEDDING_API_KEY (and optionally LLM_API_KEY)
+```
 
-# 4. Optional: install pre-commit hooks
-pre-commit install
+Verify the CLI:
+
+```powershell
+.\.venv\Scripts\virtual-ca.exe --version
 ```
 
 ## Configuration
 
-All configuration is read from environment variables / `.env`. See [`.env.example`](.env.example)
-for the complete, commented list. Key variables:
+All settings are read from environment variables or `.env`. See `.env.example` for the complete,
+commented list. Set the endpoints to your own OpenAI-compatible gateway:
 
-| Variable | Default | Notes |
+| Variable | Default / placeholder | Notes |
 |---|---|---|
-| `LOCAL_KB_DIR` | `./.local_kb` | All-local embedded storage: Chroma store, `graph.json`, `fts.db`, `sessions.db` |
-| `DOCUMENTS_DIR` | `./data/examples` | Offline post-Docling bundles for Learning |
-| `EMBEDDING_API_URL` | `http://barsana/gomodel/v1/embeddings` | OpenAI-compatible embeddings endpoint |
+| `LOCAL_KB_DIR` | `./.local_kb` | Local embedded storage: Chroma store, `graph.json`, `fts.db`, `sessions.db` |
+| `DOCUMENTS_DIR` | `./data/examples` | Offline post-Docling bundles for the Learning Agent |
+| `EMBEDDING_API_URL` | `https://your-gateway.example/v1/embeddings` | Your OpenAI-compatible embeddings endpoint |
 | `EMBEDDING_MODEL` | `qwen3-embedding-4b` | Sent as `model` |
 | `EMBEDDING_DIM` | `2560` | Validated on every embedding response |
 | `EMBEDDING_API_KEY` | _(secret)_ | Gateway key: `Authorization: Bearer <key>`; never commit |
-| `LLM_BASE_URL` | `http://barsana/gomodel/v1` | OpenAI-compatible chat base |
+| `LLM_BASE_URL` | `https://your-gateway.example/v1` | Your OpenAI-compatible chat base URL |
 | `LLM_MODEL` | `qwen3.8-flash-next` | Learning + Serving reasoning model |
 | `LLM_API_KEY` | _(blank)_ | Optional override; falls back to `EMBEDDING_API_KEY` |
 | `LLM_MAX_CALLS_PER_DOC` | `1500` | Learning call budget guard (scales with sections + tables) |
@@ -98,165 +67,162 @@ for the complete, commented list. Key variables:
 | `STM_MAX_TURNS` / `STM_SUMMARY_TRIGGER` | `8` / `12` | Session buffer size / rolling summary trigger |
 | `STM_DB_PATH` / `STM_TTL_HOURS` | `./.local_kb/sessions.db` / `72` | SQLite session store / expiry |
 
-There is no `STORAGE_BACKEND`, `DATABASE_URL`, or `POSTGRES_*` configuration: storage is always
-the local embedded stack. Stale values for those removed variables are ignored.
+> Replace the placeholder URLs with your actual gateway endpoint. Storage is always the local
+> embedded stack; there is no `STORAGE_BACKEND`, `DATABASE_URL`, or `POSTGRES_*` configuration.
 
-## Source documents (offline bundles)
+## Prepare documents
 
-Place post-Docling bundles in [`data/examples/`](data/examples/README.md) (git-ignored). Example:
+Place offline post-Docling bundles under `data/examples/` (git-ignored). Example:
 
 ```text
 data/examples/income-tax-act-2025-india/
-├── Income-Tax-Act-2025.json   # DoclingDocument JSON (or wrapped result)
+├── Income-Tax-Act-2025.json   # DoclingDocument JSON (raw or wrapped result)
 ├── Income-Tax-Act-2025.md     # optional Markdown export
 ├── metadata.json              # optional statute metadata manifest
 └── artifacts/                 # optional page images (not parsed)
 ```
 
-The loader accepts raw `DoclingDocument` JSON, docling-serve-style wrapped results
-(`document.json_content`/`md_content`), and Markdown-only bundles. Offline tests use synthetic
-fixtures in `tests/fixtures/`.
+Accepted inputs are raw `DoclingDocument` JSON, docling-serve-style wrapped results
+(`document.json_content` / `md_content`), and Markdown-only bundles. No Docling service is called.
 
-## CLI
+## Run the Learning Agent
+
+The Learning Agent ingests one bundle (or a directory of bundles) into the local knowledge base:
 
 ```powershell
-# Full learning (default mode from LEARN_LLM_MODE=auto; validated LLM enrichment + vectors)
+# Learn using the default mode from LEARN_LLM_MODE (auto)
 .\.venv\Scripts\virtual-ca.exe learn data/examples/income-tax-act-2025-india/
-.\.venv\Scripts\virtual-ca.exe learn <bundle> --statute ITA_2025 --llm auto
-.\.venv\Scripts\virtual-ca.exe learn <bundle> --llm off --dry-run     # deterministic + templates
-.\.venv\Scripts\virtual-ca.exe learn <bundle> --llm full --limit-sections 20 --report learn.json
-.\.venv\Scripts\virtual-ca.exe learn <bundle> --force                 # reconcile + re-learn (cached)
-.\.venv\Scripts\virtual-ca.exe review --json                         # pending rejected/low-confidence items
 
-# Serving (all-local KB; the LLM/embeddings gateway is the only network dependency)
-.\.venv\Scripts\virtual-ca.exe query "What does section 15 say?" --json
+# Explicit statute override and LLM mode
+.\.venv\Scripts\virtual-ca.exe learn <bundle> --statute ITA_2025 --llm auto
+
+# Deterministic only + dry run (no commit, no LLM calls)
+.\.venv\Scripts\virtual-ca.exe learn <bundle> --llm off --dry-run
+
+# Full enrichment (bypasses LLM cache), cap sections processed, write a JSON report
+.\.venv\Scripts\virtual-ca.exe learn <bundle> --llm full --limit-sections 20 --report learn.json
+
+# Re-learn an already-ingested bundle (reconciles stale content; cached LLM calls are reused)
+.\.venv\Scripts\virtual-ca.exe learn <bundle> --force
+
+# Inspect pending rejected / low-confidence proposals
+.\.venv\Scripts\virtual-ca.exe review --json
+```
+
+**Learning modes:**
+
+- `off` — deterministic extraction, template context headers and embeddings only.
+- `auto` — batched `table_classifier_v1`, `table_facts_v1` for rate/slab and compliance/form
+  tables, unified `section_enricher_v1` per section (short/boilerplate sections skipped).
+- `full` — enrich all sections and bypass the LLM response cache.
+
+Every LLM proposal passes schema, column-role, UID, evidence and numeric validation gates;
+rejected or low-confidence items go to the review queue and never enter the knowledge base.
+Unchanged bundles are skipped automatically (0 LLM calls); `--force` or a model/prompt change
+reconciles stale graph/vector/FTS content idempotently. The per-document call budget is
+`max(LLM_MAX_CALLS_PER_DOC, sections + tables + 50)`; budget exhaustion or gateway failures stop
+gracefully and resume from cache on the next run.
+
+**Run the Learning Agent from Python:**
+
+```python
+import asyncio
+from virtual_ca.app import VirtualCA
+
+
+async def main() -> None:
+    async with VirtualCA() as app:
+        reports = await app.learn(
+            "data/examples/income-tax-act-2025-india/",
+            statute_override="ITA_2025",
+            mode="auto",
+        )
+        for report in reports:
+            print(report.doc_id, report.status, report.counts)
+
+
+asyncio.run(main())
+```
+
+## Run the Serving Agent
+
+The Serving Agent queries the local knowledge base. Check the knowledge base first:
+
+```powershell
+.\.venv\Scripts\virtual-ca.exe stats --json
+```
+
+**Context retrieval only (no LLM):**
+
+```powershell
+.\.venv\Scripts\virtual-ca.exe query "What does section 15 say?"
 .\.venv\Scripts\virtual-ca.exe query "mapping for section 20" --statute ITA_2025 --top-k 8
+.\.venv\Scripts\virtual-ca.exe query "What does section 15 say?" --json
+```
+
+**Grounded answer with citations and verification (LLM):**
+
+```powershell
+.\.venv\Scripts\virtual-ca.exe ask "What deduction applies under section 15?"
 .\.venv\Scripts\virtual-ca.exe ask "What deduction applies under section 15?" --show-trace
 .\.venv\Scripts\virtual-ca.exe ask "I am an individual. What about the second proviso?" --session-id client-1 --json
-.\.venv\Scripts\virtual-ca.exe chat --session-id client-1      # interactive persistent session
+```
+
+**Interactive multi-turn chat (persistent session with short-term memory):**
+
+```powershell
+.\.venv\Scripts\virtual-ca.exe chat --session-id client-1
 .\.venv\Scripts\virtual-ca.exe chat --new-session
 .\.venv\Scripts\virtual-ca.exe chat --session-id client-1 --reset-session
-.\.venv\Scripts\virtual-ca.exe stats --json                    # docs, sections, rules, forms, edges, chunks, notes
-.\.venv\Scripts\virtual-ca.exe --version
 ```
 
-Serving pipeline: deterministic prep (citation extraction + hybrid retrieval seed) → bounded
-`serving_agent_system_v1` tool loop (`resolve_mapping`, `get_section_neighborhood`,
-`hybrid_search`, `get_chunk`; ≤ `SERVING_MAX_TOOL_CALLS=4`, typical 1–2 LLM calls) → RRF (k=60)
-+ soft applicability boost + 1-hop expansion + Small-to-Big hydration + authority-ordered
-context → deterministic verifier (strict `[uid]`, union-based plain-text mentions, mapping
-status flags for split/merged/omitted, stub `has_full_text=false` disclosure, groundedness,
-no reasoning leakage) → one-shot `answer_repair_v1` only on hard failure → grounded answer with
-citations + VerificationReport. A single post-turn `session_updater_v1` call updates taxpayer
-profile slots (evidence-validated, override history) and the rolling summary when triggered;
-working memory (active UIDs/section/mapping, last provisos) is updated deterministically.
-`query` never calls the LLM; `ask`/`chat` persist sessions only when `--session-id` (or `chat`)
-is used. Library facade: `VirtualCA(config)` with `.learn()`, `.query()`, `.ask()`,
-`.session()`, `.stats()`, `.close()`.
+- `query` returns provenance-rich context blocks only and never calls the LLM.
+- `ask` returns a grounded answer with `[uid]` citations and a verification report; it persists
+  session state only when `--session-id` is supplied.
+- `chat` keeps a persistent session (profile slots, working memory, conversation summary); type
+  `exit` to quit or `reset` to clear the session.
 
-Modes: `off` = deterministic extraction + template context headers + embeddings; `auto` =
-batched `table_classifier_v1` (≤10 tables/call), `table_facts_v1` for rate/slab + compliance/form
-tables, unified `section_enricher_v1` per section (short/boilerplate sections skipped);
-`full` = enrich all sections and bypass the LLM response cache. Every proposal passes strict
-schema/enum/column-role/UID/evidence/numeric/confidence gates; rejected and low-confidence items
-go to the ledger + review queue and never enter LTM. The per-document budget is
-`max(LLM_MAX_CALLS_PER_DOC, sections + tables + 50)`; budget exhaustion or gateway failure stops
-gracefully (`budget_exhausted`/`partial` runs commit accepted work and resume from cache).
-`learn` fingerprints each document (SHA-256 + mode/model/prompt-version signature): unchanged
-bundles are skipped with 0 LLM calls; `--force` or a signature change reconciles stale
-graph/vector/FTS content idempotently.
+**What happens on `ask` / `chat`:** deterministic citation extraction and hybrid retrieval seed
+→ bounded tool loop (`resolve_mapping`, `get_section_neighborhood`, `hybrid_search`,
+`get_chunk`; typical 1–2 LLM calls) → RRF fusion + soft applicability boost + graph expansion +
+small-to-big hydration + authority-ordered context → deterministic verification (strict `[uid]`
+citations, plain-text mentions, split/merged/omitted mapping flags, stub `has_full_text=false`
+disclosure, groundedness) → one-shot answer repair only on hard failure → grounded answer with
+citations and `VerificationReport`. A single post-turn call updates taxpayer profile slots and
+the rolling summary; working memory is updated deterministically.
 
-## Project layout
+**Run the Serving Agent from Python:**
 
-```text
-virtual-ca/
-├── ARCHITECTURE.md          # authoritative v3.2 design contract
-├── PROPOSAL.md              # v3.2 implementation blueprint (phases, eval, STM, prompts)
-├── AGENTS.md                # agent/contributor guide + progress log
-├── README.md
-├── pyproject.toml           # packaging, deps, ruff/mypy/pytest/coverage config
-├── .env.example             # documented env vars (no secrets)
-├── .pre-commit-config.yaml  # ruff + hygiene hooks
-├── .github/workflows/ci.yml # lint, format, typecheck, tests
-├── data/examples/           # offline post-Docling bundles (git-ignored content)
-├── scripts/                 # integration_check.py (live gateway + optional real bundle),
-│                            # learn_reference_bundle.py, probe_reference_bundle.py
-├── src/virtual_ca/
-│   ├── __init__.py
-│   ├── py.typed
-│   ├── config.py, models.py # config + Pydantic models              (Phase 1 ✅)
-│   ├── app.py               # VirtualCA library facade               (Phase 5 ✅)
-│   ├── cli.py               # learn/query/ask/chat/stats/review CLI  (Phase 5 ✅)
-│   ├── clients/             # embeddings.py, llm.py (+ _http.py)    (Phase 2 ✅)
-│   ├── prompts/             # registry.py + learning.py (3) + serving.py (3) (Phase 4-5 ✅)
-│   ├── documents/           # loader.py, formats.py, furniture.py, tables.py,
-│   │                        # segmentation.py (Phase 2 ✅); normalize.py, mapping_tables.py (Phase 3 ✅)
-│   ├── learning/            # agent.py, extractors.py, chunks.py, committer.py (Phase 3 ✅);
-│   │                        # proposals.py, enrichment.py, validator.py (Phase 4 ✅)
-│   ├── serving/             # analyzer.py, rrf.py, context.py, retrieval.py, stm.py,
-│   │                        # tools.py, verifier.py, agent.py        (Phase 5 ✅)
-│   └── storage/             # protocols, factory                    (Phase 1 ✅)
-│       └── local/           # embedded chroma, networkx (atomic graph.json), sqlite_db, fts,
-│                            # registry, ledger, llm_cache, sessions (Phase 1/5 ✅)
-└── tests/
-    ├── contracts/           # backend-agnostic storage contract suites (Phase 1 ✅)
-    ├── unit/                # offline tests (EphemeralClient, in-memory NX, sqlite :memory:,
-    │                        # httpx MockTransport for clients, prompts + documents + learning
-    │                        # + serving suites)
-    ├── integration/         # env-gated live smoke + skipped-if-absent reference-bundle
-    │                        # regression (loads + deterministic learn + auto dry-run limited)
-    ├── fixtures/            # synthetic Docling/wrapped/Markdown fixtures + metadata.json
-    │                        # + mapping-glitch and hierarchy fixtures (Phase 3)
-    └── eval/                # golden retrieval eval (34 synthetic + 27 reference queries),
-                             # multi-turn scripts, learning/table eval, runner, eval_report.json
+```python
+import asyncio
+from virtual_ca.app import VirtualCA
+
+
+async def main() -> None:
+    async with VirtualCA() as app:
+        result = await app.query("What does section 15 say?", top_k=8)
+        print(f"{len(result.blocks)} context blocks")
+
+        answer = await app.ask(
+            "What deduction applies under section 15?",
+            session_id="client-1",
+        )
+        print(answer.answer)
+        print("verified:", answer.verification.passed)
+        print("citations:", [citation.uid for citation in answer.citations])
+
+        state = app.session("client-1")
+        print("session turns:", len(state.turns))
+        print(app.stats())
+
+
+asyncio.run(main())
 ```
 
-## Development commands
-
-| Task | Command |
-|---|---|
-| Run tests | `.\.venv\Scripts\python.exe -m pytest` |
-| Unit tests only | `.\.venv\Scripts\python.exe -m pytest tests/unit` |
-| Coverage | `.\.venv\Scripts\python.exe -m pytest --cov --cov-report=term-missing` |
-| Lint | `.\.venv\Scripts\python.exe -m ruff check .` |
-| Format | `.\.venv\Scripts\python.exe -m ruff format .` |
-| Type check | `.\.venv\Scripts\python.exe -m mypy` |
-| Golden eval (offline, fast) | `.\.venv\Scripts\python.exe -m tests.eval.runner` |
-| Golden eval (with reference bundle + report) | `.\.venv\Scripts\python.exe -m tests.eval.runner --reference --report tests/eval/eval_report.json` |
-| Live integration check | `.\.venv\Scripts\python.exe scripts\integration_check.py` (optional `--real-bundle`) |
-| CLI version | `.\.venv\Scripts\virtual-ca.exe --version` |
-
-## Roadmap
-
-- [x] **Phase 0** — Project bootstrap: packaging, tooling configs, package/test/data layout, docs
-- [x] **Phase 1** — Foundation: config, models, storage Protocols, local backend (Chroma / NetworkX / SQLite FTS5 + registry/ledger/STM tables)
-- [x] **Phase 2** — Clients (embeddings + LLM with cache/retry/JSON/tools) + offline smart bundle loader + table pre-parser + baseline segmenter
-- [x] **Phase 3** — Deterministic Learning core: table state machine, UID normalization, hierarchy segmentation, graph/link extraction, ledger, `learn --llm off`
-- [x] **Phase 4** — Lean Learning Agent (3 prompts) + validation gate + contextual embeddings + LTM commit + `learn`/`review` CLI, budget/cache/idempotency
-- [x] **Phase 5 (MVP)** — Lean Serving + STM: RRF + soft boost, small-to-big hydration, tools, Serving Agent, deterministic verifier, CLI `query`/`ask`/`chat`/`stats`; initial golden eval Hit@8 = 1.00 (gate ≥ 0.90)
-- [x] **Phase 6** — Evaluation, hardening & live integration: expanded golden eval (retrieval Hit@8/MRR/mapping-pair recall/latency, multi-turn dialogue/STM/citation/mapping/stub/repair metrics, table classification, learning cost/safety, reference-bundle gate), tuning, live `scripts/integration_check.py`
-
-Storage stays **all-local embedded** (ChromaDB + NetworkX + SQLite); there is no Postgres/AGE/pgvector phase.
-
-## Golden evaluation & live integration
-
-The offline golden eval runner (`tests/eval/`, report committed at `tests/eval/eval_report.json`)
-covers 34 synthetic queries (direct lookups, direct/split/merged/new/omitted mappings with
-expected new↔old pairs, rules/forms, notes/applicability, rates/thresholds, conceptual), 5
-scripted multi-turn dialogues (profile slots, second-proviso follow-up via working memory,
-slot override history, repair-once, stub disclosure, rolling summary), 10 labeled table
-classification cases, a scripted Learning Agent cost/safety job, and an optional reference
-bundle eval (27 queries, 17 mapping pairs). Current result: all gates pass — synthetic
-Hit@8 **1.000** (34/34), mapping-pair recall **1.000** (9/9), reference Hit@8 **1.000**
-(27/27), mapping-pair recall **1.000** (17/17); citation resolution 1.000, unsupported claim
-rate 0.000, mapping-flag completeness 1.000, stub disclosure accuracy 1.000, STM slot accuracy
-1.000, hot path max 2 calls on scripted turns, query p50 ~63 ms on the reference KB.
-
-`scripts/integration_check.py` runs the live barsana checks: `/models`, chat + JSON-mode +
-tool-call smoke, 2,560-dim embeddings, mini auto-learn on the hierarchy fixture → query/ask
-with verification + citation resolution + session persistence → stats; `--real-bundle [PATH]`
-adds an optional full reference-bundle learn report + stats (expensive). It exits non-zero on
-failure and never prints API keys.
+The `VirtualCA` facade exposes `.learn()`, `.query()`, `.ask()`, `.session()`,
+`.reset_session()`, `.stats()` and `.close()` (or use `async with VirtualCA() as app:`).
+For automation, `LearningAgent` and `ServingAgent` are also available directly under
+`virtual_ca.learning.agent` and `virtual_ca.serving.agent`.
 
 ## Official references
 

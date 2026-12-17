@@ -21,24 +21,25 @@ def _settings(**overrides: object) -> Settings:
 
 class TestUrlNormalization:
     def test_collapses_duplicate_slashes_and_trailing_slash(self) -> None:
-        assert normalize_url("http://barsana//gomodel//v1//") == "http://barsana/gomodel/v1"
-        assert normalize_url("http://barsana/gomodel/v1") == "http://barsana/gomodel/v1"
+        raw = "https://gateway.example//api//v1//"
+        assert normalize_url(raw) == "https://gateway.example/api/v1"
+        assert normalize_url("https://gateway.example/api/v1") == "https://gateway.example/api/v1"
 
     def test_preserves_scheme_and_port(self) -> None:
         assert normalize_url("https://localhost:8443/api/") == "https://localhost:8443/api"
 
     def test_rejects_invalid_urls(self) -> None:
-        for bad in ("", "   ", "barsana/gomodel", "ftp://x/y"):
+        for bad in ("", "   ", "gateway.example/api", "ftp://x/y"):
             with pytest.raises(ValueError, match="URL"):
                 normalize_url(bad)
 
     def test_settings_apply_normalization(self) -> None:
         settings = _settings(
-            embedding_api_url="http://barsana//gomodel//v1//embeddings/",
-            llm_base_url="http://barsana//gomodel//v1//",
+            embedding_api_url="https://gateway.example//api//v1//embeddings/",
+            llm_base_url="https://gateway.example//api//v1//",
         )
-        assert settings.embedding_api_url == "http://barsana/gomodel/v1/embeddings"
-        assert settings.llm_base_url == "http://barsana/gomodel/v1"
+        assert settings.embedding_api_url == "https://gateway.example/api/v1/embeddings"
+        assert settings.llm_base_url == "https://gateway.example/api/v1"
 
 
 class TestEnvExampleParity:

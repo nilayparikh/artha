@@ -1,4 +1,4 @@
-"""Full Phase 6 golden evaluation runner and metrics report.
+"""Golden evaluation runner and metrics report.
 
 Runs offline (no network) against the synthetic evaluation KB:
 1. Retrieval gate — Hit@8, MRR, mapping-pair recall, query latency.

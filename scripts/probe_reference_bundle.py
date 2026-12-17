@@ -1,4 +1,4 @@
-"""Local probe: load the reference bundle and measure Phase 2 acceptance."""
+"""Local probe: load the reference bundle and check loader/segmentation output."""
 
 from __future__ import annotations
 
