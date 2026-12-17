@@ -25,7 +25,7 @@ def utcnow() -> datetime:
 # Controlled vocabularies
 # ---------------------------------------------------------------------------
 
-DocType = Literal["act_compendium", "bare_act", "rules", "finance_act", "circulars"]
+DocType = Literal["act_document", "bare_act", "rules", "finance_act", "circulars"]
 StatuteStatus = Literal["in_force", "repealed"]
 SourceFormat = Literal["docling_json_raw", "docling_wrapped", "markdown"]
 BlockKind = Literal["text", "table"]
@@ -231,8 +231,7 @@ class BundleMetadata(_Model):
     year: int | None = None
     status: StatuteStatus = "in_force"
     effective_from: date | None = None
-    doc_type: DocType = "act_compendium"
-    edition: str | None = None
+    doc_type: DocType = "act_document"
     mapping_direction: str | None = None
     statute_aliases: list[str] = Field(default_factory=list)
     extra: dict[str, Any] = Field(default_factory=dict)

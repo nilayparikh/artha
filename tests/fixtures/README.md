@@ -21,6 +21,6 @@ Tracked, synthetic fixtures used by offline tests live here:
 - `docling_hierarchy.json` — chapter line, a section with sub-sections/clauses/proviso/
   explanation, and `Rule 163` + `Finance Act, 2026` footnote blocks for the extractors.
 
-Do not commit real statutory compendium PDFs or extracted full-text dumps here.
+Do not commit real statutory PDFs or extracted full-text dumps here.
 Place real source bundles in `data/examples/` instead (git-ignored); the
 `tests/integration/test_reference_bundle.py` regression skips when they are absent.

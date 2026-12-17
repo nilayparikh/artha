@@ -5,11 +5,15 @@
 > significant change, update the **Repository layout**, **Commands**, **Design invariants** (if
 > changed), and **Progress log** sections below in the same change.
 
+> **Educational use only:** this project is provided "as is", without warranty, for educational
+> and research purposes only; not for production or real-life legal/tax decisions. See
+> `README.md` for the full notice.
+
 ## Purpose
 
 Virtual CA is a self-hosted, **all-local embedded**, **offline-document** Learning + Serving
-GraphRAG backend for Indian Income Tax statutes (Income-tax Act 2025 / Rules 2026 compendiums;
-historical Income-tax Act 1961 / Rules 1962 and Finance Acts). It consumes **offline post-Docling
+GraphRAG backend for Indian Income Tax statutes (Income-tax Act 2025 / Rules 2026; historical
+Income-tax Act 1961 / Rules 1962 and Finance Acts). It consumes **offline post-Docling
 bundles** (Docling JSON + Markdown + optional metadata/artifacts) — **no Docling Serve
 dependency**. The **Learning** part loads/classifies/understands documents, deterministically
 extracts structure, uses an LLM (`qwen3.8-flash-next`) for validated enrichment and memory notes,
@@ -476,8 +480,7 @@ virtual-ca/
 
 ## Reference dataset notes — `data/examples/income-tax-act-2025-india/`
 
-Docling pre-processed output bundle for ICAI **Income Tax Act, 2025** (2nd ed., March 2026, amended
-by Finance Act, 2026; Act 30 of 2025; in force 1-Apr-2026). Git-ignored; 253.9 MB total.
+Docling pre-processed output bundle for the Income-tax Act, 2025. Git-ignored; 253.9 MB total.
 
 - Files: `Income-Tax-Act-2025.json` (17.3 MB, raw **DoclingDocument v1.12.0**, 910 pages, 4,328
   texts, 303 tables, 10 pictures, 42 groups), `.md` (2.78 MB, 10,304 lines), `.html`, `.doctags`,
@@ -796,6 +799,13 @@ by Finance Act, 2026; Act 30 of 2025; in force 1-Apr-2026). Git-ignored; 253.9 M
     pass/fail paths and redaction.
   - Verification: **372 passed, 2 live-skipped**, ruff/format/mypy strict clean, coverage 90%.
     Docs updated (`AGENTS.md`, `README.md`, `ARCHITECTURE.md`, `PROPOSAL.md`).
+- **2026-12-17 — Documentation cleanup & educational-use notice**
+  - Removed external attribution and publication-metadata wording from `README.md`,
+    `ARCHITECTURE.md`, `PROPOSAL.md`, `AGENTS.md`, `data/examples/README.md`, and fixtures;
+    renamed the primary `DocType` value to `act_document`, removed the unused optional metadata
+    field, and simplified prompt/fallback wording.
+  - Added an educational-use-only, "as is", no-warranty, not-for-production/real-life-use notice
+    to `README.md` and brief notices to `ARCHITECTURE.md`, `PROPOSAL.md`, and `AGENTS.md`.
 
 ## Delivery checklist
 

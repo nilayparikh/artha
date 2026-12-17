@@ -60,7 +60,7 @@ def test_unwrap_bounded_depth_and_missing() -> None:
 @pytest.mark.parametrize(
     ("filename", "expected"),
     [
-        ("Income-Tax-Act-2025.pdf", ("ITA_2025", "act_compendium", "in_force", 2025)),
+        ("Income-Tax-Act-2025.pdf", ("ITA_2025", "act_document", "in_force", 2025)),
         ("income-tax-act-1961.pdf", ("ITA_1961", "bare_act", "repealed", 1961)),
         ("Income Tax Rules, 2026.pdf", ("ITR_2026", "rules", "in_force", 2026)),
         ("Income-tax Rules 1962.pdf", ("ITR_1962", "rules", "repealed", 1962)),
@@ -94,7 +94,7 @@ def test_load_metadata_json_parses_known_and_extra_fields() -> None:
     assert metadata.statute_code == "ITA_2025"
     assert metadata.statute_name == "Income-tax Act, 2025"
     assert metadata.effective_from is not None
-    assert metadata.statute_aliases == ["Act 30 of 2025"]
+    assert metadata.statute_aliases == ["ITA 2025"]
     assert metadata.extra == {"custom_field": "stored in extra"}
 
 

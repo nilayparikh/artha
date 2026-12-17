@@ -1,5 +1,9 @@
 # Virtual CA — Offline Dual-Loop Agentic GraphRAG Architecture (v3.2)
 
+> **Educational use only:** this project is provided "as is", without warranty, for educational
+> and research purposes only; do not use it in production or for real-life legal/tax decisions.
+> See `README.md` for the full notice.
+
 > **Status:** Authoritative design contract. v3.1 folded the accepted v3 proposal fixes (unified
 > prompt budget, soft applicability filtering, low-latency serving hot path, Small-to-Big
 > hydration, recall-safe verification, stub awareness). Implementation blueprint:
@@ -21,10 +25,10 @@
 ## 1. System Overview
 
 Virtual CA is a self-hosted, **all-local embedded**, offline-document hybrid GraphRAG backend for
-Indian Income Tax statutes (ICAI Income-tax Act, 2025 / Income-tax Rules, 2026 compendiums;
-historical Income-tax Act, 1961 / Income-tax Rules, 1962; Finance Acts; circulars/notifications).
-It runs in-process as a Python library / CLI; all storage is embedded (ChromaDB, NetworkX, SQLite)
-with no external database server, Docker, or separate serving process.
+Indian Income Tax statutes (Income-tax Act, 2025 / Income-tax Rules, 2026; historical Income-tax
+Act, 1961 / Income-tax Rules, 1962; Finance Acts; circulars/notifications). It runs in-process as
+a Python library / CLI; all storage is embedded (ChromaDB, NetworkX, SQLite) with no external
+database server, Docker, or separate serving process.
 
 ### Two-part agent
 
@@ -71,8 +75,8 @@ data/examples/<bundle-name>/
 ```
 
 `metadata.json`: `statute_code`, `statute_name`, `year`, `status` (`in_force` | `repealed`),
-`effective_from`, `doc_type` (`act_compendium` | `bare_act` | `rules` | `finance_act` |
-`circulars`), `edition`, `mapping_direction`, `statute_aliases[]`. If absent, infer from
+`effective_from`, `doc_type` (`act_document` | `bare_act` | `rules` | `finance_act` |
+`circulars`), `mapping_direction`, `statute_aliases[]`. If absent, infer from
 filename/`origin.filename`/cover/TOC (+ optional LLM); CLI `--statute` overrides. Default registry:
 `ITA_2025`, `ITR_2026` (in force), `ITA_1961`, `ITR_1962` (repealed).
 
@@ -154,8 +158,8 @@ filename/`origin.filename`/cover/TOC (+ optional LLM); CLI `--statute` overrides
 
 ### 2.6 Reference bundle facts (regression expectations)
 
-`data/examples/income-tax-act-2025-india/` (ITA 2025, 2nd ed. Mar 2026, amended by Finance Act
-2026, in force 1-Apr-2026): 910 pages, 303 tables — 29 clean section-mapping tables (pp. 12–40,
+`data/examples/income-tax-act-2025-india/` (ITA 2025, in force 1-Apr-2026): 910 pages, 303
+tables — 29 clean section-mapping tables (pp. 12–40,
 sections 1–536), 43 rotated schedule tables (pp. 41–83, degraded/garbled, excluded), 230
 body/schedule tables; run-in headings (section 2 spans pp. 84–111, section 3 starts mid-block
 p. 111); 490 prose blocks mislabeled `code`; embedded headers/footers; glitches (`13 14`

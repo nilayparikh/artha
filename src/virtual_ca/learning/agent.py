@@ -264,7 +264,7 @@ class LearningAgent:
         limit_sections: int | None,
     ) -> LearningReport:
         statute_code = doc.metadata.statute_code
-        statute_name = doc.metadata.statute_name or f"{statute_code} compendium"
+        statute_name = doc.metadata.statute_name or f"{statute_code} statute"
 
         llm_client: LLMClient | None = None
         embeddings_client: EmbeddingsClient | None = None

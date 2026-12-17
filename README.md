@@ -1,8 +1,17 @@
 # Virtual CA — Income Tax Knowledge Graph & Hybrid GraphRAG
 
 Self-hosted, offline-document **Learning + Serving** GraphRAG backend for Indian Income Tax
-statutes: ICAI **Income-tax Act, 2025 / Income-tax Rules, 2026** compendiums and historical
-**Income-tax Act, 1961 / Income-tax Rules, 1962** and Finance Acts.
+statutes: **Income-tax Act, 2025 / Income-tax Rules, 2026** and historical **Income-tax Act,
+1961 / Income-tax Rules, 1962** and Finance Acts.
+
+> **Educational use only — not for production or real-life use.** This project is provided for
+> educational and research purposes only. It does not provide legal, tax, or professional advice,
+> and should not be used in production or for any real-life tax, compliance, or financial decision.
+> The software and its outputs are provided **"as is"**, without warranty of any kind, express or
+> implied, including merchantability, fitness for a particular purpose, accuracy, and
+> non-infringement. The authors and contributors accept no liability for any loss or damage
+> arising from its use. Always verify against official statutory sources and consult a qualified
+> professional before relying on any output.
 
 ## What it does
 

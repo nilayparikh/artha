@@ -13,7 +13,7 @@ data/examples/<bundle-name>/
 └── artifacts/             # optional page images / pictures (not parsed; provenance only)
 ```
 
-Existing bundle: `income-tax-act-2025-india/` (ICAI Income Tax Act, 2025 compendium).
+Existing bundle: `income-tax-act-2025-india/` (post-Docling bundle for the Income-tax Act, 2025).
 
 ## Optional `metadata.json`
 
@@ -24,15 +24,14 @@ Existing bundle: `income-tax-act-2025-india/` (ICAI Income Tax Act, 2025 compend
   "year": 2025,
   "status": "in_force",
   "effective_from": "2026-04-01",
-  "doc_type": "act_compendium",
-  "edition": "Second Edition, March 2026",
+  "doc_type": "act_document",
   "mapping_direction": "new_to_old"
 }
 ```
 
 If omitted, statute code/name/effective date are inferred from the filename, `origin.filename`
 and cover/TOC text (CLI `--statute` overrides). Suggested naming for future bundles:
-`ITR_2026_compendium/`, `ITA_1961_compendium/`, `ITR_1962_compendium/`.
+`ITR_2026/`, `ITA_1961/`, `ITR_1962/`.
 
 ## Accepted inputs
 

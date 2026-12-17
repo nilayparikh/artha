@@ -4,6 +4,9 @@
 **Date:** 2026-12-17
 **Target:** Offline **Learning Agent** (documents → Long-Term Memory) + interactive **Serving Agent** (Long-Term Memory + session Short-Term Memory → grounded answers)
 
+> **Educational use only:** provided "as is", without warranty, for educational and research
+> purposes only; not for production or real-life legal/tax decisions. See `README.md`.
+
 ---
 
 ## Table of Contents
@@ -199,7 +202,7 @@ data/examples/<bundle-name>/
 └── artifacts/             # optional page images (ignored; provenance/debug only)
 ```
 
-`metadata.json`: `statute_code`, `statute_name`, `year`, `status` (`in_force` | `repealed`), `effective_from`, `doc_type` (`act_compendium` | `bare_act` | `rules` | `finance_act` | `circulars`), `edition`, `mapping_direction`, `statute_aliases[]`. If absent, infer from filename, `origin.filename`, cover/TOC text and optional LLM; CLI `--statute` overrides. Default registry: `ITA_2025`, `ITR_2026` (in force), `ITA_1961`, `ITR_1962` (repealed).
+`metadata.json`: `statute_code`, `statute_name`, `year`, `status` (`in_force` | `repealed`), `effective_from`, `doc_type` (`act_document` | `bare_act` | `rules` | `finance_act` | `circulars`), `mapping_direction`, `statute_aliases[]`. If absent, infer from filename, `origin.filename`, cover/TOC text and optional LLM; CLI `--statute` overrides. Default registry: `ITA_2025`, `ITR_2026` (in force), `ITA_1961`, `ITR_1962` (repealed).
 
 ### 6.2 Accepted shapes
 

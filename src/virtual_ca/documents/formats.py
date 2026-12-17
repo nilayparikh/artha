@@ -100,7 +100,7 @@ _STATUTE_PATTERNS: tuple[tuple[re.Pattern[str], str, str, DocType, StatuteStatus
         re.compile(r"income[\s-]*tax[\s-]*act[,\s-]*2025", re.IGNORECASE),
         "ITA_2025",
         "Income-tax Act, 2025",
-        "act_compendium",
+        "act_document",
         "in_force",
         2025,
     ),

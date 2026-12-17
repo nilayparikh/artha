@@ -29,7 +29,7 @@ def _record(
         effective_date=date(2026, 4, 1),
         source_path=f"data/{doc_id}",
         source_format="docling_json_raw",
-        metadata=metadata if metadata is not None else {"edition": "2nd"},
+        metadata=metadata if metadata is not None else {"revision": "2"},
     )
 
 
@@ -64,14 +64,14 @@ class DocumentRegistryContract:
     def test_same_doc_id_update_replaces(self) -> None:
         store = self.make_store()
         store.upsert(_record("doc-1", SHA_A))
-        updated = _record("doc-1", SHA_B, statute_code="ITR_2026", metadata={"edition": "3rd"})
+        updated = _record("doc-1", SHA_B, statute_code="ITR_2026", metadata={"revision": "3"})
         store.upsert(updated)
         assert store.count() == 1
         loaded = store.get("doc-1")
         assert loaded is not None
         assert loaded.sha256 == SHA_B
         assert loaded.statute_code == "ITR_2026"
-        assert loaded.metadata == {"edition": "3rd"}
+        assert loaded.metadata == {"revision": "3"}
 
     def test_list_order_and_filter(self) -> None:
         store = self.make_store()

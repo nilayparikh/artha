@@ -439,7 +439,7 @@ class LearningEnricher:
         self._validator = validator
         self._doc = doc
         self._statute_code = doc.metadata.statute_code
-        self._statute_name = doc.metadata.statute_name or f"{doc.metadata.statute_code} compendium"
+        self._statute_name = doc.metadata.statute_name or f"{doc.metadata.statute_code} statute"
         self._run_id = run_id
         self._mode = mode
         self._budget = budget
