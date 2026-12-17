@@ -1,0 +1,502 @@
+# Virtual CA — Offline Dual-Loop Agentic GraphRAG Architecture (v3.1)
+
+> **Status:** Authoritative design contract. v3.1 folds the accepted v3 proposal fixes (unified
+> prompt budget, soft applicability filtering, low-latency serving hot path, Small-to-Big
+> hydration, recall-safe verification, stub awareness). Implementation blueprint & phase details:
+> `PROPOSAL.md`.
+>
+> **v2 → v3.1:** Docling Serve is gone from the runtime; inputs are offline post-Docling bundles.
+> The agent has two loops: **Learning Agent** (documents → Long-Term Memory) and **Serving Agent**
+> (LTM + session Short-Term Memory → grounded answers). LLM reasoning: `qwen3.8-flash-next` at
+> `http://barsana/gomodel/v1/` (OpenAI-compatible). Embeddings: `qwen3-embedding-4b`.
+
+---
+
+## 1. System Overview
+
+Virtual CA is a self-hosted, offline-document hybrid GraphRAG backend for Indian Income Tax
+statutes (ICAI Income-tax Act, 2025 / Income-tax Rules, 2026 compendiums; historical Income-tax
+Act, 1961 / Income-tax Rules, 1962; Finance Acts; circulars/notifications).
+
+### Two-part agent
+
+| Part | Responsibility | Output |
+|---|---|---|
+| **Learning Agent** (offline batch) | Load/classify/understand offline bundles; deterministically extract statutory structure; use LLM for table classification, contextual enrichment, semantic linking and summaries; validate every proposal against source evidence; commit memory. | Graph vertices/edges, contextualized chunks, table facts, memory notes, concept links, embeddings, ledger |
+| **Serving Agent** (interactive) | Combine LTM with session STM; deterministic prep + 1–2-call tool-using LLM loop; deterministic self-verification; cite or refuse. | Provenance-rich context blocks (`query`) or cited answer + verification (`ask`/`chat`) |
+
+### Design principles (non-negotiable)
+
+1. **Offline inputs** — no Docling HTTP calls or `DOCLING_*` config; post-Docling bundles only.
+2. **Deterministic-first, LLM-validated** — deterministic parsers own structure and facts; the LLM
+   proposes classifications/roles/headers/links/summaries; a validation gate (schema, whitelist,
+   UID resolution, evidence quote, numeric check) accepts or rejects every proposal.
+3. **Python owns verification and latency-critical orchestration** — citation/mapping/stub checks
+   are deterministic; no LLM calls in verification; serving hot path is 1–2 LLM calls.
+4. **Recall-safe filtering** — hard filters only on deterministic metadata (`statute_code`,
+   `entity_type`, `doc_id`); LLM-inferred applicability only soft-boosts ranking.
+5. **Small-to-Big retrieval** — child units indexed for precision; parent section/sub-section and
+   sibling provisos/explanations hydrated before context reaches the agent.
+6. **Provenance everywhere** — `source_doc_id`, `source_page`, `method`, `confidence`,
+   `model`/`prompt_version`, `evidence_quote`, `learn_run_id`, `session_id`, `has_full_text`.
+7. **Stub honesty** — un-ingested prior-law/rule/form nodes expose `has_full_text=false`; agent
+   must disclose missing text instead of filling from pretraining.
+8. **Idempotent, incremental, cached, resumable** — deterministic UIDs + content-hash LLM cache +
+   learning ledger.
+9. **Graceful degradation** — LLM off/unavailable ⇒ deterministic loader, heuristic table
+   classifier, template contextual headers, deterministic retrieval still work.
+
+---
+
+## 2. Input Contract — Offline Post-Docling Bundles
+
+```text
+data/examples/<bundle-name>/
+├── <Document>.json        # required: DoclingDocument v1.x (raw or wrapped result)
+├── <Document>.md          # optional: Markdown export (fallback/cross-check)
+├── metadata.json          # optional manifest (recommended when naming ambiguous)
+└── artifacts/             # optional page images/pictures (ignored by parser)
+```
+
+`metadata.json`: `statute_code`, `statute_name`, `year`, `status` (`in_force` | `repealed`),
+`effective_from`, `doc_type` (`act_compendium` | `bare_act` | `rules` | `finance_act` |
+`circulars`), `edition`, `mapping_direction`, `statute_aliases[]`. If absent, infer from
+filename/`origin.filename`/cover/TOC (+ optional LLM); CLI `--statute` overrides. Default registry:
+`ITA_2025`, `ITR_2026` (in force), `ITA_1961`, `ITR_1962` (repealed).
+
+### 2.1 Accepted shapes (smart loader)
+
+`SourceBundleLoader` normalizes all into canonical `SourceDocument`:
+
+- Raw `DoclingDocument` JSON (`schema_name: "DoclingDocument"`, v1.x; reference bundle v1.12.0,
+  910 pages, 4,328 texts, 303 tables).
+- Wrapped result (`{"document": {"json_content": str|object, "md_content": str}}`) / job-result
+  wrappers (unwrap recursively, bounded).
+- Markdown-only bundle (ATX headings + pipe tables fallback; reduced confidence; no page numbers).
+- Multiple documents per bundle; HTML/doctags/dclx/images ignored.
+
+### 2.2 Canonical `SourceDocument`
+
+- **Reading order** from `body.children` refs (`#/texts/N`, `#/tables/N`, `#/groups/N`,
+  recursive), not raw array order. Blocks carry `kind`, text/grid, `page_no` (1-based physical
+  `prov.page_no`), `bbox`, original label.
+- **Labels are advisory:** `text` and `code` are both prose (prose is often mislabeled `code`);
+  `section_header` is unreliable (only cover/TOC/chapter/`Table` in reference bundle).
+- **Furniture stripped:** ignore `page_header`/`page_footer` AND regex-strip embedded running
+  headers/footers in prose (`Direct Taxes Committee`, `[Sec a-b]`, `CH. ...`, statute running
+  titles, standalone page numbers).
+- **Cleaned Markdown** generated from JSON blocks (no code fences/image refs) for chunks and
+  display; raw `.md` only fallback/cross-check.
+
+### 2.3 Two-stage table understanding
+
+- **Deterministic pre-parser:** grids from `table_cells` row/col offsets + spans; capture shape,
+  first 2–3 rows, caption, surrounding heading, page, heuristic guess → `TableManifest`.
+- **`table_classifier_v1`** (`qwen3.8-flash-next`, batched ≤ 10 uncertain tables/call; cheap:
+  only id/heading/cols/first 2–3 rows; cached by signature hash) returns `classification`,
+  `confidence`, `column_roles` (`new_col`, `old_col`, `title_col`, `page_col`, `remarks_col`),
+  `direction`, `statute_hint`, `applicability_hint`, `notes`.
+- **Taxonomy & routing:**
+
+| Classification | Action |
+|---|---|
+| `comparative_mapping_table` | Deterministic mapping parser with LLM column roles → `MAPS_FROM` (new→old) |
+| `rate_or_slab_table` | Raw Markdown table chunk + `table_facts_v1` self-contained facts (`table_fact` memory notes) + applicability |
+| `compliance_or_form_table` | `table_facts_v1` + deterministic Rule/Form stubs + `PRESCRIBES` edges + facts |
+| `statutory_prose` / `proviso` / `explanation` | Hierarchy segmenter |
+| `toc` / `index` / `other` / `degraded_unreadable` | Excluded from graph derivation; kept as context or quarantined (e.g., rotated schedule mapping pp. 41–83) |
+
+- Validator checks enum, distinct valid column indices matching width, legal direction; heuristic
+  fallback when LLM off/low confidence. The LLM never writes rows/edges directly.
+
+### 2.4 Table/row state machine (deterministic)
+
+- `last_known_headers` keyed by column signature for headerless continuation tables; banner +
+  header rows recognized; rowspans/colspans expanded.
+- Row typing: `chapter_band`, `group_band`, `section_row`, `continuation_row`; blank-cell
+  forward-fill carried **across tables/pages** (e.g., section 532 orphan continuation rows at top
+  of table 29); multi-section cells; bracket-annotation repairs (`45 [Read with Schedule` +
+  `XIII] 46`; `55` + `XIV]`); merged `13 14` repaired/reported; trailing-dot band numbers handled.
+- Multi old-section cells split (`9 9A`, `11, 12 12A and 139`, `115TD to 115TF`); clause-level
+  citations (`10(10D)`) normalize to base section `10` with `raw_reference`.
+- `mapping_type`: `direct | split | merged | new | omitted` derived deterministically; LLM only
+  writes `mapping_explanation` notes.
+
+### 2.5 Legal-hierarchy segmentation
+
+- **Act:** chapters (`CHAPTER <roman>`), sub-heading bands, run-in **section headings**
+  (`Title. N.` / `Title. N. (1)`), sub-sections `(1)`, clauses `(a)`, **provisos**
+  (`Provided that...`), **explanations** (`Explanation.—...`), schedules (`SCHEDULE <roman>`),
+  footnotes. Monotonic expected section numbers (1–536) + title pattern + chapter transitions;
+  mid-block splits; coverage/missing report.
+- **Rules/forms/circulars/notifications** analogous segmenters.
+- **Footnotes/amendments** (`15 Rule 163, Income Tax Rules, 2026.`, `16 Substituted by the
+  Finance Act, 2026, w.e.f. ...`) attach to nearest unit and feed linking.
+- **Hierarchical chunks, never arbitrary token splits:**
+  - `Section` chunk = heading + lead/operative body; `SubSection`, `Proviso`, `Explanation`
+    independently chunked child units with `parent_uid` + hierarchy path metadata.
+  - Child units are indexed for sharp vector/FTS matching; **parent/siblings hydrate at serving
+    time (Small-to-Big, §4.3)**.
+  - Ultra-long sections split only at sub-section/clause boundaries (overlap-free, `part i/n`);
+    tables attach to enclosing unit or become table-fact units.
+
+### 2.6 Reference bundle facts (regression expectations)
+
+`data/examples/income-tax-act-2025-india/` (ITA 2025, 2nd ed. Mar 2026, amended by Finance Act
+2026, in force 1-Apr-2026): 910 pages, 303 tables — 29 clean section-mapping tables (pp. 12–40,
+sections 1–536), 43 rotated schedule tables (pp. 41–83, degraded/garbled, excluded), 230
+body/schedule tables; run-in headings (section 2 spans pp. 84–111, section 3 starts mid-block
+p. 111); 490 prose blocks mislabeled `code`; embedded headers/footers; glitches (`13 14`
+merged, `45/46`, `55`, orphan continuation 532, rotated pages confirmed via images).
+
+---
+
+## 3. Learning Agent
+
+```text
+discover → fingerprint (SHA-256) → load SourceDocument → table_classifier_v1 (batched)
+  → segment hierarchy → deterministic extract → table_facts_v1 + section_enricher_v1
+  → validation gate → commit LTM (graph + vectors + FTS) → ledger/report
+```
+
+### 3.1 Deterministic extraction (always on)
+
+- Mapping rows → chapters/sections + `MAPS_FROM` (new→old; `mapping_type`, `remarks`,
+  `raw_reference`, `source_page`).
+- Explicit cross-references regex pass (`section X`, `u/s`, `sec.`, `rule N`, `Form No.`,
+  `Schedule`, `read with`, Act years/Finance Acts, circulars/notifications); intra/inter-statute;
+  stubs for unseen valid targets; TOC/self/dup guards.
+- Footnotes/amendments → `IMPLEMENTED_BY`, `PRESCRIBES`, `AMENDED_BY`.
+- Hierarchy graph (`ENACTS`, `CONTAINS`).
+- Chunk drafts: cleaned Markdown, page range, hierarchy path, table attachments, default
+  applicability.
+
+### 3.2 LLM enrichment — 3 prompts only
+
+| Prompt | Granularity | Output |
+|---|---|---|
+| `table_classifier_v1` | Batched ≤ 10 tables/call | classification, confidence, column roles, direction |
+| `table_facts_v1` | Per rate/slab or compliance/form table | Self-contained structured facts + applicability + evidence; numbers must exist in source cells |
+| `section_enricher_v1` | **1 unified call per Section** (oversized split at sub-section boundaries, merged; cached) | Single JSON: `context_header`, `applicability`, `concepts[]` (+aliases), `implicit_links[]` (typed candidates + evidence), `summary` (incl. mapping explanation) + `evidence_quotes[]` |
+
+- **Dropped in v1:** `faq` and `concept_note` generation (synthetic notes bloat/outrank statutory
+  text); separate applicability/context-header/implicit-linker/concept-tagger/memory-note prompts;
+  `structure_repair_v1` (deferred until golden eval shows need; deterministic repairs +
+  review queue now).
+- **Contextual Retrieval headers:** stored in `metadata.context_header`; embedding text =
+  `context_header + title + statute_code + markdown_content`; raw Markdown preserved for display.
+  Deterministic template fallback when LLM off; cached by chunk content hash.
+- **Applicability metadata (controlled vocab):** `statute_year`, `assessment_year`, `tax_year`,
+  `taxpayer_categories[]` (`Individual`, `HUF`, `Firm`, `LLP`, `Company`, `Trust`, `AOP/BOI`,
+  `Non-resident`), `regime` (`old|new|both|unspecified`), `conditions[]`. Every non-default value
+  needs evidence. Stored as boolean flags (`applies_individual`, `applies_huf`, `applies_firm`,
+  `applies_llp`, `applies_company`, `applies_trust`, `applies_aop_boi`, `applies_non_resident`,
+  `applies_unspecified`, `applies_old_regime`, `applies_new_regime`, `applies_regime_both`) and
+  structured JSON; **soft boost only**.
+- **Memory notes (`MemoryNote`) v1 kinds:** `summary`, `mapping_explanation`, `table_fact`.
+- **Concepts:** `Concept` vertices (`CONCEPT:<slug>` + aliases) + `TAGGED_WITH` / `RELATES_TO`
+  edges; used for query expansion/soft retrieval (not synthetic FAQ chunks).
+
+### 3.3 Validation gate
+
+1. Strict Pydantic/JSON-schema validation; enum/type checks.
+2. Vertex/edge label + property whitelist; no arbitrary Cypher/IDs.
+3. UID resolution against registry/graph; free-form LLM UIDs rejected.
+4. Evidence quote (normalized, min ~12 chars) must occur in referenced source block/cell.
+5. Numeric values in `table_fact` must appear in source row/cells.
+6. Confidence ≥ `LLM_MIN_CONFIDENCE` (0.6) for auto-commit; lower → `review_queue`.
+7. Dedup/idempotency; deterministic facts win conflicts; rejects logged with reason.
+
+### 3.4 Commit, budget, idempotency
+
+- **Order:** deterministic graph drafts → accepted LLM edges/notes → chunks/notes to FTS → batch
+  embed contextualized text (validate 2,560 dims, L2-normalize, retries) → VectorStore upsert →
+  graph upsert → atomic `graph.json` → ledger/checkpoint.
+- **Budget:** `LLM_MAX_CALLS_PER_DOC=1500`; effective budget = `max(cap, sections + tables + 50)`;
+  expected reference-bundle usage ~600–750 calls in `auto` (536 section enrichments + ~25–30
+  classifier batches + ~60–120 table-fact calls); hard stop + resumable ledger.
+- **Modes:** `--llm auto | off | full` (`off`: deterministic + templates; `auto`: cached
+  selective; `full`: also short/boilerplate sections, bypass cache preference).
+- **Incremental:** unchanged document SHA-256 + same model/prompt versions ⇒ skip (0 LLM calls);
+  changed doc ⇒ reconcile/supersede stale chunks/edges/notes for that `doc_id`.
+- **Ledger/registry (SQLite `fts.db` local / Postgres tables):** `documents` (sha256, filename,
+  statute_code, effective_date, source_path, source_format, metadata, learn_run_id, ingested_at),
+  `learning_runs` (mode, model, prompt_version, status, counts, tokens, cost, timings, errors),
+  `learning_items` (accepted/rejected/review + reason + evidence), `llm_cache`, `review_queue`.
+
+---
+
+## 4. Long-Term Memory (LTM)
+
+### 4.1 Local embedded backend (`STORAGE_BACKEND=local`, default)
+
+- **Semantic:** Chroma `PersistentClient(LOCAL_KB_DIR/"chroma")` / `EphemeralClient()` tests;
+  explicit 2,560-dim embeddings (no default EF); metadata for deterministic hard filters +
+  applicability booleans for soft boost.
+- **Structural:** NetworkX `MultiDiGraph` → atomic `LOCAL_KB_DIR/"graph.json"`
+  (`nx.node_link_data`/`graph`, explicit `edges="edges"`, temp file + `os.replace`).
+- **Lexical:** SQLite `FTS5` `LOCAL_KB_DIR/"fts.db"` (sanitized queries, BM25; identifiers `80C`,
+  `194J`, `3CD`, `2(1)`); metadata/registry/ledger/cache tables.
+- **Sessions:** SQLite `sessions.db` (STM) via `SessionStore`.
+
+### 4.2 Graph schema (`virtual_ca_kg` in Postgres)
+
+**Vertices:** `Statute`, `Chapter`, `Section`, `SubSection` (`kind` ∈ `sub_section | proviso |
+explanation | clause`), `Rule`, `Form`, `CircularOrNotification`, `Schedule`, `Concept`,
+`MemoryNote` (`kind` ∈ `summary | mapping_explanation | table_fact`).
+
+Provenance props (where applicable): `stub`, `has_full_text`, `method`
+(`deterministic|llm`), `confidence`, `learn_run_id`, `source_doc_id`, `source_page`, `model`,
+`prompt_version`, `evidence`.
+
+**Edges:**
+
+| Edge | From → To | Props |
+|---|---|---|
+| `ENACTS` | Statute → Chapter / Schedule | |
+| `CONTAINS` | Chapter → Section; Section → SubSection (proviso/explanation/clause) | |
+| `MAPS_FROM` | Section (new) → Section (old) | `mapping_type`, `remarks`, `raw_reference`, source provenance |
+| `IMPLEMENTED_BY` | Section → Rule | `source`, `reference_text` |
+| `PRESCRIBES` | Rule → Form | `reference_text`, optional due-date/threshold metadata |
+| `CROSS_REFERENCES` | Section/Rule/Schedule → Section/Rule/Form/Schedule | `reference_text`, `target_kind`, `implicit` |
+| `AMENDED_BY` | Section → Statute | `finance_act`, `effective_date`, `reference_text` |
+| `APPLIES_TO` | Section/Rule/Form/MemoryNote → Concept facet | `regime`, `assessment_year`, `taxpayer_category`, `confidence` |
+| `SUMMARIZES` | MemoryNote → Section/Rule/Form/Chapter/Schedule/Concept/Statute | `kind` |
+| `TAGGED_WITH` | statutory node/MemoryNote → Concept | `confidence`, `evidence` |
+| `RELATES_TO` | Concept → Concept | `relation`, `weight` |
+
+**UIDs:** `{STATUTE}:{TYPE}:{NORMALIZED_ID}` with `CH, SEC, SUB, PROV, EXPL, RULE, FORM, CIRC,
+NOTIF, SCH, TABLE, MEM`; global concepts `CONCEPT:<slug>`; examples: `ITA_2025:SEC:123`,
+`ITA_2025:PROV:123-2`, `ITA_2025:MEM:SEC-123-summary`, `ITA_2025:MEM:TBL-0042-fact-03`.
+Normalization strips prefixes (`Section`, `Sec.`, `u/s`, `Rule`, `Form No.`), preserves alpha
+suffixes (`2A`, `80C`, `194J`, `12AB`), moves bracket annotations to `remarks`.
+
+### 4.3 Unified retrieval units (`statutory_chunks`)
+
+- `uid` PK, `doc_id`, `statute_code`, `entity_type` (`section | subsection | proviso | explanation
+  | rule | form | circular | notification | schedule | table_fact | memory_note`),
+  `section_number`, `title`, `markdown_content`, `page_range`, `metadata jsonb` (v2-chunk fields:
+  `context_header`, `parent_uid`, `hierarchy_path`, `has_full_text`, `mapping_type`,
+  `mapping_remarks`, `source_uids[]`, `memory_kind`, `applicability{...}`, boolean applicability
+  flags, `method`, `confidence`, `model`, `prompt_version`).
+- Postgres: generated `tsvector` + GIN; `embedding halfvec(2560)` + HNSW `halfvec_cosine_ops`
+  (never fp32 `vector(2560)` — HNSW caps at 2,000 dims).
+- **Hard filters (deterministic only):** `statute_code`, `entity_type`, `doc_id`.
+- **Soft boost (LLM-derived, never hard filter):** `regime`, `taxpayer_category`,
+  `assessment_year`; applied post-retrieval in RRF/authority reranking (Python, both backends).
+
+### 4.4 Postgres + Apache AGE + pgvector backend (Phase 7, after eval gate)
+
+Single Postgres container with `age` + `vector` ≥ 0.7; Docker Compose + Dockerfile + idempotent
+`01_init.sql` (extensions, graph `virtual_ca_kg`, `documents`, `statutory_chunks`,
+`learning_runs`, `learning_items`, `llm_cache`, `review_queue`, `sessions`, `session_turns`,
+HNSW + GIN indexes). Per-checkout hook: `LOAD 'age'; SET search_path = ag_catalog, "$user",
+public;`. AGE adapter: parameterized Cypher, `MERGE` on UIDs/edge discriminators, 1–2 hop
+traversal, agtype parsing. Contract parity tests local vs Postgres.
+
+---
+
+## 5. Serving Agent & Short-Term Memory
+
+### 5.1 STM layers (session-scoped)
+
+`SessionStore` Protocol; `InMemorySessionStore` (tests/one-shot) and `SQLiteSessionStore`
+(`LOCAL_KB_DIR/sessions.db`; persistent `chat`/`--session-id`); TTL; session isolation.
+
+1. **Taxpayer Profile State:** `assessee_type` (`Individual|HUF|Firm|LLP|Company|Trust|AOP/BOI|
+   Non-resident|Other`), `tax_regime` (`New|Old|Unspecified`), `assessment_year` (`AY 2026-27`/
+   `TY 2026-27`), `residential_status` (`ROR|RNOR|NR`), `extras` (turnover, business type, etc.),
+   `provenance[slot]` (value, source_turn, evidence_quote, confidence, updated_at, superseded[]).
+   Updated post-turn by `session_updater_v1`; explicit newer facts override with history; regex
+   fallback.
+2. **Active Legal Context (working memory):** `active_uids[]` (MRU retrieved/hydrated/used),
+   `active_section`, `active_mapping` (`new_uid`, `old_uids[]`, `mapping_type`),
+   `last_provisos[]`, `recent_topic`. Injected into the agent prompt so it resolves "the second
+   proviso"/"that section" itself (no separate resolver prompt).
+3. **Conversation Buffer + Rolling Summary:** last `STM_MAX_TURNS` (8) verbatim; when exceeding
+   `STM_SUMMARY_TRIGGER` (12), older turns compressed by the same post-turn
+   `session_updater_v1` call; token estimate tracked.
+
+Lifecycle: load → prompt context → serve → output answer → single post-turn updater + working
+memory update → persist. `--reset-session`; TTL pruning.
+
+### 5.2 Serving hot path (1–2 LLM calls typical)
+
+1. **Deterministic prep (no LLM):** citation extraction (sections, sub-sections, rules, forms,
+   schedules, years, AY/TY, Finance Acts, circulars); baseline retrieval seed when citations exist
+   (graph traversal + hybrid search with deterministic hard filters + soft boost); build system
+   prompt (rules + profile + summary + working memory + recent turns).
+2. **`serving_agent_system_v1`** (`qwen3.8-flash-next`, function calling): planning, reference
+   resolution, tool selection, grounded answer in one call; tool continuation up to
+   `SERVING_MAX_TOOL_CALLS=4` (typical 0–2 rounds). Tool results compact, `[uid]`-tagged,
+   carry `has_full_text`.
+3. **Tools:**
+   - `resolve_mapping(section, from_act, to_act)` — deterministic both directions; UIDs,
+     `mapping_type`, `remarks`, `raw_reference`, `has_full_text`, split/merged/omitted status.
+   - `get_section_neighborhood(uid, hops=1, include=[provisos, rules, forms, xrefs, notes])`.
+   - `hybrid_search(query, filters, top_k)` — vector (Qwen3 instruction query) + FTS5; RRF; hard
+     filters only deterministic keys; applicability soft boost.
+   - `get_chunk(uid)` — Small-to-Big hydration: requested unit + parent + siblings (deduped,
+     budget-capped).
+4. **RRF + expansion + hydration + context assembly:** RRF k=60; 1-hop expansion of top-K hits;
+   child hits hydrate parent Section/SubSection + sibling provisos/explanations; dedupe by `uid`;
+   authority order **Current Act (2025/2026) → Mapped Prior Act (1961/1962) → Rules → Forms →
+   Circulars/Notifications → Schedules/Remarks → Memory notes**; relevance within tier; context
+   budget `CONTEXT_MAX_CHARS=24000`; every block carries provenance, contextual header,
+   mapping remarks, `has_full_text`.
+5. **Deterministic self-verification gate (no LLM):**
+   - **Strict `[uid]`:** every `[uid]` exists in retrieved/hydrated/1-hop-expanded context blocks.
+   - **Plain-text statutory mentions:** must be in the union of context-block UIDs, 1-hop graph
+     neighbors (including stubs), or identifiers/numbers appearing verbatim in retrieved context
+     text; outside union ⇒ hard fail.
+   - **Mapping flags:** `MAPS_FROM` with `mapping_type` `split|merged|omitted` discussed ⇒ answer
+     must state mapping status; missing ⇒ hard fail.
+   - **Stub disclosure:** reliance on `has_full_text=false` ⇒ must state full text not loaded
+     (e.g., *"Mapped from 1961 Act Section X (full 1961 statutory text not yet loaded in KB)"*);
+     missing ⇒ hard fail.
+   - **Groundedness:** legal claims need ≥ 1 citation; absent evidence ⇒ refusal/insufficient info.
+   - **No reasoning leakage.**
+   - Soft warnings (no repair): regime/AY mismatch, prior-law-only reliance when current exists.
+   - Hard failure ⇒ `answer_repair_v1` once; still failing ⇒ best effort + explicit warnings +
+     `VerificationReport`.
+6. **Output modes:** `query` (context blocks + JSON, no LLM); `ask` (answer + citations +
+   provenance + verification + STM delta; `--show-trace`); `chat` (interactive persistent
+   session); library `ServingAgent.ask(...)`.
+7. **Post-turn update (after answer):** `session_updater_v1` single call → profile slot deltas
+   (evidence-validated) + rolling summary if triggered; deterministic working-memory update;
+   persist session.
+
+### 5.3 Stub awareness
+
+Stub node = exists from mapping/cross-ref/footnote but has no chunk/full text (`stub=true`,
+`has_full_text=false`). All tools/metadata expose `has_full_text`; prompt forbids filling
+un-ingested prior-law/rule/form content from pretraining and requires explicit disclosure.
+
+---
+
+## 6. External Services & Prompt Inventory
+
+### 6.1 Gateway (`barsana/gomodel/v1`, OpenAI-compatible)
+
+- Base `http://barsana/gomodel/v1/` (slash-normalized); Bearer auth from `EMBEDDING_API_KEY`
+  (optional `LLM_API_KEY` override).
+- **Embeddings:** `POST /v1/embeddings`, `qwen3-embedding-4b`, float, validate dim 2,560, batch 16,
+  retries/backoff; Qwen3 query format `Instruct: <EMBEDDING_QUERY_INSTRUCTION>\nQuery: <query>`;
+  documents embedded raw with contextual header prepended (no instruction).
+- **LLM:** `POST /v1/chat/completions`, `qwen3.8-flash-next`; live-verified: 262,144 context,
+  32,768 output, `function_calling`, `reasoning`, `structured_output`, JSON mode; returns
+  `content` + `reasoning_content` (reasoning excluded from memory/answers; usage tracked; empty
+  `content` handled with budget retry).
+- Structured calls: temperature 0, JSON mode/schema + Pydantic; tools with validated args;
+  timeouts/retries/concurrency semaphore (`LLM_CONCURRENCY=2`); token/cost accounting; content-hash
+  cache key = SHA-256(`model` + `prompt_version` + canonical request) in `llm_cache`; prompt
+  version registry.
+
+### 6.2 Prompt inventory — 6 prompts total
+
+| Prompt | Side | When | Output |
+|---|---|---|---|
+| `table_classifier_v1` | Learning | Batched ≤ 10 uncertain tables | classification, confidence, column roles, direction |
+| `table_facts_v1` | Learning | Per rate/slab/compliance/form table | self-contained facts + applicability + evidence |
+| `section_enricher_v1` | Learning | 1 unified call/Section | context header + applicability + concepts + implicit links + summary + evidence |
+| `serving_agent_system_v1` | Serving | Hot path (1–2 calls incl. tool continuation) | tool calls or final cited answer (includes reference resolution/planning) |
+| `session_updater_v1` | Serving | Post-turn (after answer) | profile slot deltas + rolling summary if triggered |
+| `answer_repair_v1` | Serving | Only on hard verifier failure (once) | corrected answer |
+
+Deferred: `structure_repair_v1`, FAQ/concept-note generation.
+
+---
+
+## 7. Configuration
+
+All via pydantic-settings; `.env` git-ignored; no hardcoded URLs/keys; no `DOCLING_*`.
+
+| Group | Variables |
+|---|---|
+| Storage | `STORAGE_BACKEND=local`, `LOCAL_KB_DIR=./.local_kb`, `VECTOR_COLLECTION_NAME=statutory_chunks` |
+| Documents | `DOCUMENTS_DIR=./data/examples` |
+| Embeddings | `EMBEDDING_API_URL=http://barsana/gomodel/v1/embeddings`, `EMBEDDING_API_KEY`, `EMBEDDING_MODEL=qwen3-embedding-4b`, `EMBEDDING_DIM=2560`, `EMBEDDING_BATCH_SIZE=16`, `EMBEDDING_TIMEOUT_SECONDS=120`, `EMBEDDING_MAX_RETRIES=3`, `EMBEDDING_QUERY_INSTRUCTION` |
+| LLM | `LLM_BASE_URL=http://barsana/gomodel/v1`, `LLM_MODEL=qwen3.8-flash-next`, `LLM_API_KEY` (blank → `EMBEDDING_API_KEY`), `LLM_ENABLED=true`, `LLM_TIMEOUT_SECONDS=180`, `LLM_MAX_RETRIES=3`, `LLM_MAX_OUTPUT_TOKENS=4096`, `LLM_TEMPERATURE=0`, `LLM_CONCURRENCY=2`, `LLM_CACHE_ENABLED=true`, `LLM_MIN_CONFIDENCE=0.6`, `LLM_MAX_CALLS_PER_DOC=1500` |
+| Learning | `LEARN_LLM_MODE=auto` |
+| STM | `STM_MAX_TURNS=8`, `STM_SUMMARY_TRIGGER=12`, `STM_DB_PATH=./.local_kb/sessions.db`, `STM_TTL_HOURS=72` |
+| Retrieval/Serving | `VECTOR_TOP_N=30`, `FTS_TOP_N=30`, `RRF_K=60`, `GRAPH_MAX_HOPS=2`, `EXPANSION_TOP_K=5`, `DEFAULT_QUERY_TOP_K=8`, `CONTEXT_MAX_CHARS=24000`, `SERVING_MAX_TOOL_CALLS=4` |
+| Postgres | `DATABASE_URL` (only when `STORAGE_BACKEND=postgres`), `POSTGRES_POOL_MIN_SIZE=1`, `POSTGRES_POOL_MAX_SIZE=10` |
+| Logging | `LOG_LEVEL=INFO` |
+
+---
+
+## 8. CLI & Library
+
+```text
+virtual-ca learn <bundle-or-dir> [--statute CODE] [--llm auto|off|full] [--force]
+                                 [--dry-run] [--limit-sections N] [--report PATH]
+virtual-ca query "<question>" [--top-k N] [--json] [--statute CODE] [--session-id ID]
+virtual-ca ask   "<question>" [--top-k N] [--json] [--session-id ID] [--show-trace]
+virtual-ca chat  [--session-id ID] [--new-session] [--reset-session]
+virtual-ca stats [--json]
+virtual-ca review [--json]
+```
+
+Library: `VirtualCA(config)` → `.learn()`, `.query()`, `.ask()`, `.session()`; direct
+`LearningAgent`, `ServingAgent` for tests. `--json` = Pydantic-serialized responses.
+
+---
+
+## 9. Testing & Verification
+
+- **Unit tests offline:** loader shapes/furniture/reading order; table classification + row state
+  machine (section 532 carry-over, bracket repairs, degraded exclusion); segmentation (run-in,
+  provisos/explanations, schedules/rules/forms); normalization/UIDs; mapping types; cross-refs +
+  footnotes; validator (schema/UID/evidence/numeric/confidence); LLM client (`MockTransport`:
+  JSON mode, `reasoning_content`, empty content, retries, cache, tool parse, batching ≤ 10,
+  budget cap); local storage contracts (`EphemeralClient`, in-memory NX, SQLite `:memory:`);
+  RRF + soft boost (no hard LLM filters); small-to-big hydration; tools `has_full_text`; STM
+  slots/override/reference resolution/rolling summary/session isolation; deterministic verifier
+  (strict `[uid]`, union plain-text check, mapping flags, stub disclosure); repair only on hard
+  failure; hot-path call count ≤ 2 LLM calls.
+- **Reference bundle regression (local, skipped if absent):** 910 pages, 303 tables, 29 mapping
+  tables, 43 degraded, 536/536 sections or reported misses, glitch repairs, section 2/3 boundaries.
+- **Golden eval (`tests/eval/`, Phase 6):** ~30–40 queries + multi-turn scripts; metrics Hit@8 ≥
+  0.90 (gate for Phase 7), MRR, mapping recall, citation resolution 100%, unsupported claim rate
+  0%, mapping-flag completeness 100%, stub disclosure, STM accuracy, learning calls/tokens/cost.
+- **Live integration (`scripts/integration_check.py`):** `qwen3.8-flash-next` chat + JSON + tool
+  smoke; embeddings 2,560 dims; mini learn → query/ask with live LLM; optional real bundle +
+  Postgres smoke. Non-zero exit on failure; keys never printed.
+
+---
+
+## 10. Delivery Phases (MVP-first)
+
+- **Phase 0 — Bootstrap ✅** packaging, tooling, skeleton, offline docs, LLM probe.
+- **Phase 1 — Foundation (≈1–1.5d):** config (v3.1 envs), models, Protocols, local storage
+  adapters (Chroma / NX / SQLite FTS + registry/ledger/session tables) + contract tests.
+- **Phase 2 — Clients + Offline Loader (≈2d):** embeddings/LLM clients (cache/retry/JSON/tools),
+  bundle loader + formats + metadata inference + furniture strip + table pre-parser + baseline
+  segmenter + trimmed fixtures.
+- **Phase 3 — Deterministic Learning Core (≈2d):** table state machine, UID normalization,
+  hierarchy segmentation, deterministic extractors (`MAPS_FROM`, xrefs, rules/forms, amendments,
+  stubs), chunk drafts, ledger, `learn --llm off`.
+- **Phase 4 — Lean Learning Agent + LTM Commit (≈2–3d):** `table_classifier_v1`,
+  `table_facts_v1`, unified `section_enricher_v1`; validator; contextual embeddings + commit;
+  review queue; `learn` CLI modes/budget.
+- **Phase 5 — Lean Serving + STM (≈2–3d) — MVP:** retrieval (RRF + soft boost + expansion +
+  small-to-big hydration + authority context), STM sessions, tools, Serving Agent hot path,
+  deterministic verifier + conditional repair, `session_updater_v1`, CLI `query`/`ask`/`chat`/
+  `stats`. Gate: golden eval Hit@8 ≥ 0.90.
+- **Phase 6 — Evaluation, Hardening & Live Integration (≈1–2d):** golden eval runner, tuning,
+  `structure_repair_v1` only if needed, live integration script, docs.
+- **Phase 7 — Postgres + AGE + pgvector (≈2–3d, after gate):** compose/Dockerfile/init SQL,
+  pool hook, adapters, parity tests, smoke + final docs.
+
+MVP (Phases 1–5) ≈ 8–10 dev-days; full ≈ 12–15 dev-days.
+
+---
+
+## 11. Official Technical References
+
+- OpenAI-compatible Chat Completions API: <https://platform.openai.com/docs/api-reference/chat>
+- Qwen3-Embedding-4B model card: <https://huggingface.co/Qwen/Qwen3-Embedding-4B>
+- ChromaDB Python client: <https://docs.trychroma.com/reference/python/client>
+- Apache AGE manual: <https://age.apache.org/age-manual/master/index.html>
+- pgvector: <https://github.com/pgvector/pgvector>
+- Postgres + AGE + pgvector reference: <https://github.com/sohamthakurdesai/postgres-age-pgvector>

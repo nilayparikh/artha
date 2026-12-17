@@ -1,0 +1,283 @@
+"""NetworkX ``MultiDiGraph`` adapter persisted atomically to ``graph.json``."""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+import tempfile
+import threading
+from collections.abc import Collection, Iterator, Sequence
+from contextlib import suppress
+from pathlib import Path
+from typing import Any
+
+import networkx as nx
+
+from virtual_ca.models import EDGE_LABELS, EdgeLabel, GraphEdge, GraphNode, GraphSubgraph
+from virtual_ca.storage.protocols import Direction
+
+
+class GraphPersistenceError(RuntimeError):
+    """Raised when the persisted graph file cannot be read or written."""
+
+
+def _validate_properties(properties: dict[str, Any]) -> None:
+    # Raises TypeError for values that could never round-trip through graph.json.
+    json.dumps(properties, ensure_ascii=False)
+
+
+class NetworkXGraphStore:
+    """In-memory directed multigraph with optional atomic ``graph.json`` persistence."""
+
+    def __init__(self, path: Path | str | None = None) -> None:
+        self._path = Path(path) if path is not None else None
+        self._lock = threading.RLock()
+        self._graph: nx.MultiDiGraph = nx.MultiDiGraph()
+        self._dirty = False
+        if self._path is not None and self._path.exists():
+            self._load()
+
+    # ------------------------------------------------------------- internals
+
+    def _load(self) -> None:
+        assert self._path is not None
+        try:
+            text = self._path.read_text(encoding="utf-8")
+            data = json.loads(text)
+            graph = nx.node_link_graph(data, edges="edges", directed=True, multigraph=True)
+        except (OSError, ValueError, TypeError, nx.NetworkXError) as exc:
+            raise GraphPersistenceError(f"cannot load graph from {self._path}: {exc}") from exc
+        if not isinstance(graph, nx.MultiDiGraph) or not graph.is_directed():
+            raise GraphPersistenceError(
+                f"graph file {self._path} does not contain a directed multigraph"
+            )
+        self._graph = graph
+
+    def flush(self) -> None:
+        with self._lock:
+            if self._path is None or not self._dirty:
+                return
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            data = nx.node_link_data(self._graph, edges="edges")
+            payload = json.dumps(data, ensure_ascii=False)
+            fd, tmp_name = tempfile.mkstemp(
+                dir=str(self._path.parent), prefix=self._path.name + ".", suffix=".tmp"
+            )
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                    handle.write(payload)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                os.replace(tmp_name, self._path)
+            except BaseException:
+                with suppress(OSError):
+                    os.unlink(tmp_name)
+                raise
+            self._dirty = False
+
+    def _node_from_graph(self, uid: str) -> GraphNode:
+        attrs = self._graph.nodes[uid]
+        return GraphNode(
+            uid=uid,
+            label=attrs.get("label"),
+            properties=copy.deepcopy(attrs.get("properties", {})),
+        )
+
+    @staticmethod
+    def _edge_from_graph(
+        source: str, target: str, key: Any, data: dict[str, Any]
+    ) -> GraphEdge | None:
+        edge_type = data.get("edge_type")
+        if edge_type not in EDGE_LABELS:
+            return None
+        return GraphEdge(
+            source_uid=source,
+            target_uid=target,
+            edge_type=edge_type,
+            key=str(key),
+            properties=copy.deepcopy(data.get("properties", {})),
+        )
+
+    def _iter_edges(
+        self, uid: str, direction: Direction
+    ) -> Iterator[tuple[str, str, Any, dict[str, Any]]]:
+        seen: set[tuple[str, str, Any]] = set()
+        if direction in ("out", "both"):
+            for target, keydict in self._graph[uid].items():
+                for key, data in keydict.items():
+                    identity = (uid, target, key)
+                    if identity not in seen:
+                        seen.add(identity)
+                        yield uid, target, key, data
+        if direction in ("in", "both"):
+            for source, keydict in self._graph.pred[uid].items():
+                for key, data in keydict.items():
+                    identity = (source, uid, key)
+                    if identity not in seen:
+                        seen.add(identity)
+                        yield source, uid, key, data
+
+    @staticmethod
+    def _edge_sort_key(edge: GraphEdge) -> tuple[str, str, str, str]:
+        return (edge.source_uid, edge.target_uid, edge.edge_type, edge.resolved_key())
+
+    # -------------------------------------------------------------- protocol
+
+    def upsert_node(self, node: GraphNode) -> None:
+        _validate_properties(node.properties)
+        with self._lock:
+            self._graph.add_node(
+                node.uid, label=node.label, properties=copy.deepcopy(node.properties)
+            )
+            self._dirty = True
+
+    def upsert_nodes(self, nodes: Sequence[GraphNode]) -> None:
+        for node in nodes:
+            self.upsert_node(node)
+
+    def upsert_edge(self, edge: GraphEdge) -> None:
+        _validate_properties(edge.properties)
+        with self._lock:
+            missing = [uid for uid in (edge.source_uid, edge.target_uid) if uid not in self._graph]
+            if missing:
+                raise KeyError(f"edge endpoint(s) not found: {', '.join(missing)}")
+            key = edge.resolved_key()
+            self._graph.add_edge(edge.source_uid, edge.target_uid, key=key)
+            payload = self._graph[edge.source_uid][edge.target_uid][key]
+            payload["edge_type"] = edge.edge_type
+            payload["properties"] = copy.deepcopy(edge.properties)
+            self._dirty = True
+
+    def upsert_edges(self, edges: Sequence[GraphEdge]) -> None:
+        for edge in edges:
+            self.upsert_edge(edge)
+
+    def get_node(self, uid: str) -> GraphNode | None:
+        with self._lock:
+            if uid not in self._graph:
+                return None
+            return self._node_from_graph(uid)
+
+    def get_nodes(self, uids: Sequence[str]) -> list[GraphNode]:
+        with self._lock:
+            return [self._node_from_graph(uid) for uid in dict.fromkeys(uids) if uid in self._graph]
+
+    def edges_of(
+        self,
+        uid: str,
+        *,
+        direction: Direction = "both",
+        edge_types: Collection[EdgeLabel] | None = None,
+    ) -> list[GraphEdge]:
+        wanted = set(edge_types) if edge_types is not None else None
+        with self._lock:
+            if uid not in self._graph:
+                return []
+            edges: list[GraphEdge] = []
+            for source, target, key, data in self._iter_edges(uid, direction):
+                edge_type = data.get("edge_type")
+                if wanted is not None and edge_type not in wanted:
+                    continue
+                edge = self._edge_from_graph(source, target, key, data)
+                if edge is not None:
+                    edges.append(edge)
+        edges.sort(key=self._edge_sort_key)
+        return edges
+
+    def neighbors(
+        self,
+        uid: str,
+        hops: int = 1,
+        *,
+        direction: Direction = "both",
+        edge_types: Collection[EdgeLabel] | None = None,
+    ) -> GraphSubgraph:
+        if hops not in (1, 2):
+            raise ValueError("hops must be 1 or 2")
+        wanted = set(edge_types) if edge_types is not None else None
+        with self._lock:
+            if uid not in self._graph:
+                return GraphSubgraph()
+            visited: set[str] = {uid}
+            frontier = {uid}
+            nodes: dict[str, GraphNode] = {uid: self._node_from_graph(uid)}
+            edges: list[GraphEdge] = []
+            seen_edges: set[tuple[str, str, str, str]] = set()
+            for _ in range(hops):
+                next_frontier: set[str] = set()
+                for current in sorted(frontier):
+                    for source, target, key, data in self._iter_edges(current, direction):
+                        edge_type = data.get("edge_type")
+                        if wanted is not None and edge_type not in wanted:
+                            continue
+                        edge = self._edge_from_graph(source, target, key, data)
+                        if edge is None:
+                            continue
+                        identity = (source, target, edge.edge_type, edge.resolved_key())
+                        if identity not in seen_edges:
+                            seen_edges.add(identity)
+                            edges.append(edge)
+                        other = target if source == current else source
+                        if other not in nodes:
+                            nodes[other] = self._node_from_graph(other)
+                        next_frontier.add(other)
+                frontier = next_frontier - visited
+                visited |= next_frontier
+        edges.sort(key=self._edge_sort_key)
+        ordered_nodes = [nodes[uid]] + [nodes[other] for other in sorted(nodes) if other != uid]
+        return GraphSubgraph(nodes=ordered_nodes, edges=edges)
+
+    def delete_nodes(self, uids: Sequence[str]) -> int:
+        removed = 0
+        with self._lock:
+            for uid in dict.fromkeys(uids):
+                if uid in self._graph:
+                    self._graph.remove_node(uid)
+                    removed += 1
+            if removed:
+                self._dirty = True
+        return removed
+
+    def delete_by_doc(self, doc_id: str) -> int:
+        with self._lock:
+            node_uids = [
+                uid
+                for uid, attrs in self._graph.nodes(data=True)
+                if (attrs.get("properties") or {}).get("source_doc_id") == doc_id
+            ]
+            edge_keys = [
+                (source, target, key)
+                for source, target, key, data in self._graph.edges(keys=True, data=True)
+                if (data.get("properties") or {}).get("source_doc_id") == doc_id
+            ]
+            for source, target, key in edge_keys:
+                if self._graph.has_edge(source, target, key):
+                    self._graph.remove_edge(source, target, key)
+            for uid in node_uids:
+                if uid in self._graph:
+                    self._graph.remove_node(uid)
+            if node_uids or edge_keys:
+                self._dirty = True
+            return len(node_uids)
+
+    def stats(self) -> dict[str, int]:
+        with self._lock:
+            return {
+                "nodes": int(self._graph.number_of_nodes()),
+                "edges": int(self._graph.number_of_edges()),
+            }
+
+    def clear(self) -> None:
+        with self._lock:
+            self._graph = nx.MultiDiGraph()
+            self._dirty = True
+
+    def close(self) -> None:
+        self.flush()
+
+    def __enter__(self) -> NetworkXGraphStore:
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        self.close()

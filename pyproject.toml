@@ -1,0 +1,103 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "virtual-ca"
+version = "0.1.0"
+description = "Virtual CA — Indian Income Tax knowledge graph and hybrid GraphRAG backend"
+readme = "README.md"
+requires-python = ">=3.10"
+keywords = ["income-tax", "graphrag", "knowledge-graph", "hybrid-search", "india"]
+classifiers = [
+  "Development Status :: 2 - Pre-Alpha",
+  "Intended Audience :: Financial and Insurance Industry",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Office/Business :: Financial :: Accounting",
+  "Typing :: Typed",
+]
+dependencies = [
+  "chromadb>=1.0,<2",
+  "httpx>=0.27,<1",
+  "networkx>=3.3,<4",
+  "pydantic>=2.7,<3",
+  "pydantic-settings>=2.3,<3",
+]
+
+[project.optional-dependencies]
+postgres = [
+  "pgvector>=0.3.6,<1",
+  "psycopg[binary,pool]>=3.2,<4",
+]
+dev = [
+  "mypy>=1.11,<2",
+  "pre-commit>=3.7,<5",
+  "pytest>=8.2,<10",
+  "pytest-asyncio>=0.24,<2",
+  "pytest-cov>=5.0,<8",
+  "ruff>=0.6,<1",
+]
+
+[project.scripts]
+virtual-ca = "virtual_ca.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/virtual_ca"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+  "/src",
+  "/tests",
+  "/README.md",
+  "/ARCHITECTURE.md",
+  "/AGENTS.md",
+  "/.env.example",
+]
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+addopts = "-ra --strict-markers --strict-config"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+  "integration: tests requiring local services or external resources",
+  "live: tests that call the live barsana embedding / LLM services",
+]
+
+[tool.coverage.run]
+branch = true
+source = ["virtual_ca"]
+
+[tool.coverage.report]
+show_missing = true
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "B", "UP", "C4", "SIM", "ASYNC", "RUF", "PT"]
+ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["virtual_ca"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "lf"
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
+warn_unused_ignores = true
+files = ["src"]
+
+[[tool.mypy.overrides]]
+module = ["chromadb.*", "networkx.*", "pgvector.*", "psycopg.*", "psycopg_pool.*"]
+ignore_missing_imports = true

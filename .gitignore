@@ -1,0 +1,59 @@
+# Python bytecode / caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.pyd
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Packaging / build
+build/
+dist/
+*.egg-info/
+*.egg
+.eggs/
+
+# Test / tool caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.tox/
+.nox/
+
+# Secrets & environment (never commit real credentials)
+.env
+.env.*
+!.env.example
+
+# Local knowledge base (Chroma, graph.json, fts.db)
+.local_kb/
+chroma/
+
+# User-provided source documents and generated artifacts
+data/examples/*
+!data/examples/README.md
+!data/examples/.gitkeep
+data/processed/
+data/output/
+
+# Docker data volumes
+pgdata/
+docker/volumes/
+
+# Logs
+*.log
+logs/
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
